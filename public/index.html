@@ -3,12 +3,18 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Qaisypro</title>
+<title>Qaisypro - Arena-Clips</title>
 <style>
-body{background:#000;color:#fff;font-family:sans-serif;text-align:center;padding:20px}
-.box{background:#111;padding:15px;border-radius:12px;border:1px solid #222;max-width:500px;margin:15px auto}
-button{background:#D4AF37;color:#000;border:0;padding:10px 18px;border-radius:8px;font-weight:bold;cursor:pointer}
-input{width:100%;padding:10px;margin:8px 0;border-radius:8px;border:1px solid #333;background:#000;color:#fff}
+  body{background:#000;color:#fff;font-family:sans-serif;text-align:center;padding:20px;margin:0}
+  .box{background:#111;padding:15px;border-radius:12px;border:1px solid #222;max-width:500px;margin:15px auto}
+  button{background:#D4AF37;color:#000;border:0;padding:12px 18px;border-radius:8px;font-weight:bold;cursor:pointer;width:100%;margin-top:8px;font-size:16px}
+  button:disabled{opacity:.5}
+  input{width:100%;padding:10px;margin:8px 0;border-radius:8px;border:1px solid #333;background:#000;color:#fff;box-sizing:border-box}
+  video{width:100%;border-radius:10px;margin-top:10px;display:none}
+  .bar{width:100%;height:10px;background:#222;border-radius:5px;overflow:hidden}
+  .fill{height:100%;background:#D4AF37;width:0%;transition:width .2s}
+  .link{word-break:break-all;color:#D4AF37;font-size:13px}
+  .link a{color:#D4AF37}
 </style>
 </head>
 <body>
@@ -16,23 +22,92 @@ input{width:100%;padding:10px;margin:8px 0;border-radius:8px;border:1px solid #3
 <p>Qaisypro — الوحش</p>
 
 <div class="box">
-<h3>⚡ Arena-Clips - GDNA-ARENA</h3>
-<p>أخد / لصق / مشاركة - خدام بالوحش</p>
-<div style="width:100%;height:10px;background:#222;border-radius:5px;overflow:hidden"><div id="arenaBar" style="height:100%;background:#D4AF37;width:0%"></div></div>
-<p id="arenaStatus">جاهز...</p>
-<button onclick="arenaGo()">تشغيل Arena-Clips</button>
-</div>
+  <h3>⚡ Arena-Clips - GDNA-ARENA</h3>
+  <p>أخد / لصق / مشاركة - خدام بالوحش</p>
 
-<div class="box">
-<h3>Upload</h3>
-<input type="file" id="fileInput">
-<button onclick="upload()">Upload</button>
-<p id="status"></p>
+  <div class="bar"><div id="arenaBar" class="fill"></div></div>
+  <p id="arenaStatus">جاهز...</p>
+  <p id="arenaPercent">0%</p>
+
+  <input type="file" id="fileInput" accept="video/*,image/*,.zip">
+  <button id="uploadBtn" onclick="upload()">Upload - QAISYPRO</button>
+
+  <p id="status"></p>
+  <div id="result"></div>
+  <video id="preview" controls playsinline></video>
 </div>
 
 <script>
-function arenaGo(){document.getElementById('arenaStatus').textContent='خدام...';let w=0;let t=setInterval(()=>{w+=10;document.getElementById('arenaBar').style.width=w+'%';if(w>=100){clearInterval(t);document.getElementById('arenaStatus').textContent='سالي - Arena-Clips واجد';}},200);}
-async function upload(){const f=document.getElementById('fileInput').files[0];if(!f){document.getElementById('status').textContent='ختار ملف';return;}document.getElementById('status').textContent='كيتسيفط...';const fd=new FormData();fd.append('file',f);try{const r=await fetch('/upload',{method:'POST',body:fd});document.getElementById('status').textContent=r.ok?'تم':'خطأ';}catch(e){document.getElementById('status').textContent='خطأ في السيرفر';}}
+async function upload(){
+  const input = document.getElementById('fileInput');
+  const f = input.files[0];
+  const status = document.getElementById('status');
+  const bar = document.getElementById('arenaBar');
+  const percent = document.getElementById('arenaPercent');
+  const arenaStatus = document.getElementById('arenaStatus');
+  const btn = document.getElementById('uploadBtn');
+  const result = document.getElementById('result');
+
+  if(!f){ status.textContent='ختار ملف'; return; }
+
+  // Preview - بحال TikTok
+  if(f.type.startsWith('video/')){
+    const v = document.getElementById('preview');
+    v.src = URL.createObjectURL(f);
+    v.style.display='block';
+  }
+
+  btn.disabled = true;
+  result.innerHTML = '';
+  bar.style.width = '0%';
+  percent.textContent = '0%';
+  arenaStatus.textContent = 'كيرفع...';
+  status.textContent = 'كيتسيفط للوحش... ' + f.name;
+
+  const fd = new FormData();
+  fd.append('file', f);
+
+  const xhr = new XMLHttpRequest();
+  xhr.open('POST', '/api/qaisypro', true);
+
+  xhr.upload.onprogress = (e)=>{
+    if(e.lengthComputable){
+      const p = Math.round(e.loaded / e.total * 100);
+      bar.style.width = p + '%';
+      percent.textContent = p + '%';
+      arenaStatus.textContent = p < 100 ? 'كيرفع... ' + p + '%' : 'كيكمل فالسيرفر...';
+    }
+  };
+
+  xhr.onload = ()=>{
+    btn.disabled = false;
+    try{
+      const data = JSON.parse(xhr.responseText);
+      if(data.success){
+        bar.style.width = '100%';
+        percent.textContent = '100%';
+        arenaStatus.textContent = 'سالي - Arena-Clips واجد ✅ Mode: ' + data.mode;
+        status.textContent = 'تم الرفع: ' + data.uploaded.join(', ');
+        if(data.urls && data.urls.length){
+          result.innerHTML = data.urls.map(u=>`<p class="link"><a href="${u}" target="_blank">${u}</a><br><button onclick="navigator.clipboard.writeText('${u}');alert('تم النسخ')">نسخ الرابط</button></p>`).join('');
+        }
+      } else {
+        arenaStatus.textContent = 'خطأ';
+        status.textContent = 'خطأ: ' + data.error;
+      }
+    }catch(err){
+      status.textContent = 'خطأ فالرد: ' + xhr.responseText;
+    }
+  };
+
+  xhr.onerror = ()=>{
+    btn.disabled = false;
+    status.textContent = 'خطأ في السيرفر - تأكدي من Railway';
+    arenaStatus.textContent = 'خطأ';
+  };
+
+  xhr.send(fd);
+}
 </script>
 </body>
 </html>
