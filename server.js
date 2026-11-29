@@ -1,4 +1,4 @@
-// Qaisypro - Arena Smart Upload
+// Qaisypro - Arena Smart Upload - FIXED
 import express from 'express';
 import multer from 'multer';
 import os from 'os';
@@ -8,18 +8,24 @@ import unzipper from 'unzipper';
 import { S3Client, PutObjectCommand, CreateMultipartUploadCommand, UploadPartCommand, CompleteMultipartUploadCommand, AbortMultipartUploadCommand } from '@aws-sdk/client-s3';
 
 const app = express();
+app.disable('x-powered-by');
 
-// ===== CORS - QAISYPRO - مصاوب =====
-app.use((req,res,next)=>{
-  res.setHeader('Access-Control-Allow-Origin','https://gdnaarena.app');
-  res.setHeader('Access-Control-Allow-Headers','*');
-  res.setHeader('Access-Control-Allow-Methods','GET,POST,OPTIONS');
-  if(req.method==='OPTIONS') return res.sendStatus(200);
+// ===== CORS - يقبل gdnaarena + railway =====
+const ALLOWED = ['https://gdnaarena.app', 'https://www.gdnaarena.app'];
+app.use((req, res, next) => {
+  const origin = req.get('origin');
+  if (origin && (ALLOWED.includes(origin) || origin.endsWith('.up.railway.app'))) {
+    res.setHeader('Access-Control-Allow-Origin', origin);
+  } else {
+    res.setHeader('Access-Control-Allow-Origin', 'https://gdnaarena.app');
+  }
+  res.setHeader('Access-Control-Allow-Headers', '*');
+  res.setHeader('Access-Control-Allow-Methods', 'GET,POST,OPTIONS');
+  res.setHeader('Vary', 'Origin');
+  if (req.method === 'OPTIONS') return res.sendStatus(200);
   next();
 });
-// ===== سالى CORS =====
 
-// Disk storage: large uploads never sit in RAM
 const upload = multer({ dest: os.tmpdir() });
 const Bucket = process.env.R2_BUCKET;
 const MB = 1024 * 1024;
@@ -34,17 +40,16 @@ const s3 = new S3Client({
   endpoint: process.env.R2_ENDPOINT,
   credentials: {
     accessKeyId: process.env.R2_ACCESS_KEY_ID || '',
-    secretAccessKey: process.env.R2_SECRET_ACCESS_KEY || ''
+    secretAccessKey: process.env.R2_SECRET_ACCESS_KEY || '',
   },
 });
 
-const configured = () => ['R2_ENDPOINT', 'R2_ACCESS_KEY_ID', 'R2_SECRET_ACCESS_KEY', 'R2_BUCKET'].filter((k) => !process.env[k]);
+const configured = () => ['R2_ENDPOINT', 'R2_ACCESS_KEY_ID', 'R2_SECRET_ACCESS_KEY', 'R2_BUCKET', 'R2_PUBLIC_URL'].filter((k) => !process.env[k]);
 
 function safeName(p) {
   return path.posix.normalize(p.replace(/\\/g, '/')).split('/').filter((s) => s && s !== '..' && s !== '.').join('/');
 }
 
-// Multipart upload from a stream, 10MB parts (R2 needs equal-size parts except the last)
 async function warUpload(Key, stream) {
   const { UploadId } = await s3.send(new CreateMultipartUploadCommand({ Bucket, Key }));
   try {
@@ -82,8 +87,20 @@ async function put(Key, size, stream, ContentType) {
   await s3.send(new PutObjectCommand({ Bucket, Key, Body, ContentType }));
 }
 
-app.get('/health', (_req, res) => res.json({ ok: true, missing: configured() }));
-app.use(express.static('public'));
+// ===== HEALTH - قبل static و بلا كاش =====
+const healthHandler = (_req, res) => {
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+  res.setHeader('Pragma', 'no-cache');
+  res.setHeader('Expires', '0');
+  res.setHeader('Content-Type', 'application/json');
+  res.json({ ok: true, missing: configured() });
+};
+app.get('/health', healthHandler);
+app.get('/api/health', healthHandler);
+app.get('/healthz', healthHandler);
+
+// ===== Static - من بعد health =====
+app.use(express.static('public', { maxAge: 0, etag: false }));
 
 app.post('/api/qaisypro', (req, res, next) => {
   const token = process.env.UPLOAD_TOKEN;
@@ -119,11 +136,8 @@ app.post('/api/qaisypro', (req, res, next) => {
       await put(`qaisypro/${stamp}-${name}`, file.size, fs.createReadStream(file.path), file.mimetype);
       uploaded.push(name);
     }
-
-    // ===== URLs - باش يبان الرابط فالواجهة =====
-    const base = process.env.R2_PUBLIC_URL || '';
+    const base = (process.env.R2_PUBLIC_URL || '').replace(/\/$/, '');
     const urls = uploaded.map(n => `${base}/qaisypro/${stamp}-${n}`);
-
     res.json({ success: true, system: 'Qaisypro', mode: WAR ? 'WAR' : 'NORMAL', uploaded, urls });
   } catch (e) {
     console.error(e);
