@@ -8,6 +8,17 @@ import unzipper from 'unzipper';
 import { S3Client, PutObjectCommand, CreateMultipartUploadCommand, UploadPartCommand, CompleteMultipartUploadCommand, AbortMultipartUploadCommand } from '@aws-sdk/client-s3';
 
 const app = express();
+
+// ===== CORS - QAISYPRO - مصاوب =====
+app.use((req,res,next)=>{
+  res.setHeader('Access-Control-Allow-Origin','https://gdnaarena.app');
+  res.setHeader('Access-Control-Allow-Headers','*');
+  res.setHeader('Access-Control-Allow-Methods','GET,POST,OPTIONS');
+  if(req.method==='OPTIONS') return res.sendStatus(200);
+  next();
+});
+// ===== سالى CORS =====
+
 // Disk storage: large uploads never sit in RAM
 const upload = multer({ dest: os.tmpdir() });
 const Bucket = process.env.R2_BUCKET;
@@ -21,7 +32,10 @@ const s3 = new S3Client({
   region: 'auto',
   forcePathStyle: true,
   endpoint: process.env.R2_ENDPOINT,
-  credentials: { accessKeyId: process.env.R2_ACCESS_KEY_ID || '', secretAccessKey: process.env.R2_SECRET_ACCESS_KEY || '' },
+  credentials: {
+    accessKeyId: process.env.R2_ACCESS_KEY_ID || '',
+    secretAccessKey: process.env.R2_SECRET_ACCESS_KEY || ''
+  },
 });
 
 const configured = () => ['R2_ENDPOINT', 'R2_ACCESS_KEY_ID', 'R2_SECRET_ACCESS_KEY', 'R2_BUCKET'].filter((k) => !process.env[k]);
@@ -86,7 +100,6 @@ app.post('/api/qaisypro', (req, res, next) => {
     const WAR = file.size > WAR_THRESHOLD || isZip;
     const stamp = Date.now();
     const uploaded = [];
-
     if (isZip) {
       const dir = await unzipper.Open.file(file.path);
       let total = 0;
@@ -106,7 +119,12 @@ app.post('/api/qaisypro', (req, res, next) => {
       await put(`qaisypro/${stamp}-${name}`, file.size, fs.createReadStream(file.path), file.mimetype);
       uploaded.push(name);
     }
-    res.json({ success: true, system: 'Qaisypro', mode: WAR ? 'WAR' : 'NORMAL', uploaded });
+
+    // ===== URLs - باش يبان الرابط فالواجهة =====
+    const base = process.env.R2_PUBLIC_URL || '';
+    const urls = uploaded.map(n => `${base}/qaisypro/${stamp}-${n}`);
+
+    res.json({ success: true, system: 'Qaisypro', mode: WAR ? 'WAR' : 'NORMAL', uploaded, urls });
   } catch (e) {
     console.error(e);
     res.status(500).json({ success: false, error: e.message });
