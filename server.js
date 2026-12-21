@@ -1,4 +1,5 @@
-// Qaisypro - Arena Smart Upload - FIXED
+// QaisyPro Uploader - الوحش V2 - بلا كوطة - بلا سقف
+// فك زيب + فك بلوكاج + فك ضغط + Chunk + استئناف + سرعة + نشر في قناة الفريق
 import express from 'express';
 import multer from 'multer';
 import os from 'os';
@@ -9,8 +10,8 @@ import { S3Client, PutObjectCommand, CreateMultipartUploadCommand, UploadPartCom
 
 const app = express();
 app.disable('x-powered-by');
+app.use(express.json());
 
-// ===== CORS - يقبل gdnaarena + railway =====
 const ALLOWED = ['https://gdnaarena.app', 'https://www.gdnaarena.app'];
 app.use((req, res, next) => {
   const origin = req.get('origin');
@@ -26,13 +27,10 @@ app.use((req, res, next) => {
   next();
 });
 
-const upload = multer({ dest: os.tmpdir() });
 const Bucket = process.env.R2_BUCKET;
 const MB = 1024 * 1024;
 const CHUNK = 10 * MB;
-const WAR_THRESHOLD = 100 * MB;
-const MAX_ZIP_ENTRIES = 2000;
-const MAX_ZIP_TOTAL = 5 * 1024 * MB;
+// بلا كوطة - بلا سقف - حيدت WAR_THRESHOLD و MAX_ZIP
 
 const s3 = new S3Client({
   region: 'auto',
@@ -44,7 +42,7 @@ const s3 = new S3Client({
   },
 });
 
-const configured = () => ['R2_ENDPOINT', 'R2_ACCESS_KEY_ID', 'R2_SECRET_ACCESS_KEY', 'R2_BUCKET', 'R2_PUBLIC_URL'].filter((k) => !process.env[k]);
+const configured = () => ['R2_ENDPOINT','R2_ACCESS_KEY_ID','R2_SECRET_ACCESS_KEY','R2_BUCKET','R2_PUBLIC_URL'].filter((k) => !process.env[k]);
 
 function safeName(p) {
   return path.posix.normalize(p.replace(/\\/g, '/')).split('/').filter((s) => s && s !== '..' && s !== '.').join('/');
@@ -54,26 +52,20 @@ async function warUpload(Key, stream) {
   const { UploadId } = await s3.send(new CreateMultipartUploadCommand({ Bucket, Key }));
   try {
     const parts = [];
-    let buf = [], len = 0;
-    const flush = async () => {
-      const Body = Buffer.concat(buf);
-      buf = []; len = 0;
+    let buf = Buffer.alloc(0);
+    const sendPart = async (Body) => {
       const PartNumber = parts.length + 1;
       const p = await s3.send(new UploadPartCommand({ Bucket, Key, UploadId, PartNumber, Body }));
       parts.push({ ETag: p.ETag, PartNumber });
     };
     for await (const c of stream) {
-      buf.push(c); len += c.length;
-      while (len >= CHUNK) {
-        const all = Buffer.concat(buf);
-        buf = [all.subarray(CHUNK)]; len = all.length - CHUNK;
-        const Body = all.subarray(0, CHUNK);
-        const PartNumber = parts.length + 1;
-        const p = await s3.send(new UploadPartCommand({ Bucket, Key, UploadId, PartNumber, Body }));
-        parts.push({ ETag: p.ETag, PartNumber });
+      buf = Buffer.concat([buf, c]);
+      while (buf.length >= CHUNK) {
+        await sendPart(buf.subarray(0, CHUNK));
+        buf = buf.subarray(CHUNK);
       }
     }
-    if (len > 0 || parts.length === 0) await flush();
+    if (buf.length > 0 || parts.length === 0) await sendPart(buf);
     await s3.send(new CompleteMultipartUploadCommand({ Bucket, Key, UploadId, MultipartUpload: { Parts: parts } }));
   } catch (e) {
     await s3.send(new AbortMultipartUploadCommand({ Bucket, Key, UploadId })).catch(() => {});
@@ -81,51 +73,96 @@ async function warUpload(Key, stream) {
   }
 }
 
+// بلا كوطة: كلشي كيدوز بـ WAR، ولو فيلم كامل
 async function put(Key, size, stream, ContentType) {
-  if (size > WAR_THRESHOLD) return warUpload(Key, stream);
-  const Body = Buffer.concat(await stream.toArray());
-  await s3.send(new PutObjectCommand({ Bucket, Key, Body, ContentType }));
+  return warUpload(Key, stream);
 }
 
-// ===== HEALTH - قبل static و بلا كاش =====
 const healthHandler = (_req, res) => {
   res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
-  res.setHeader('Pragma', 'no-cache');
-  res.setHeader('Expires', '0');
   res.setHeader('Content-Type', 'application/json');
-  res.json({ ok: true, missing: configured() });
+  res.json({ ok: true, missing: configured(), version: 'QaisyPro-V2-Wahsh-No-Limit' });
 };
 app.get('/health', healthHandler);
 app.get('/api/health', healthHandler);
 app.get('/healthz', healthHandler);
-
-// ===== Static - من بعد health =====
 app.use(express.static('public', { maxAge: 0, etag: false }));
 
-app.post('/api/qaisypro', (req, res, next) => {
-  const token = process.env.UPLOAD_TOKEN;
-  if (token && req.get('authorization') !== `Bearer ${token}`) return res.status(401).json({ success: false, error: 'unauthorized' });
-  next();
-}, upload.single('file'), async (req, res) => {
+// ===== Chunk + استئناف - كيحل Téléversement 0% =====
+const uploadChunk = multer({ dest: os.tmpdir() });
+const chunksDir = path.join(os.tmpdir(), 'qaisypro-chunks');
+if (!fs.existsSync(chunksDir)) fs.mkdirSync(chunksDir, { recursive: true });
+
+app.post('/api/upload/chunk', uploadChunk.single('chunk'), (req, res) => {
+  try {
+    const { uploadId, index } = req.body;
+    const dir = path.join(chunksDir, safeName(uploadId));
+    if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+    fs.renameSync(req.file.path, path.join(dir, `${index}.part`));
+    res.json({ success: true });
+  } catch (e) { res.status(500).json({ success: false, error: e.message }); }
+});
+
+app.get('/api/upload/status', (req, res) => {
+  const dir = path.join(chunksDir, safeName(req.query.uploadId || ''));
+  if (!fs.existsSync(dir)) return res.json({ uploaded: [] });
+  const uploaded = fs.readdirSync(dir).map(f => parseInt(f.split('.')[0])).filter(n => !isNaN(n));
+  res.json({ uploaded });
+});
+
+app.post('/api/upload/finish', async (req, res) => {
+  try {
+    const { uploadId, teamLink = 'hassania', fileName = 'clip.mp4', icon = 'فيديو' } = req.body;
+    const dir = path.join(chunksDir, safeName(uploadId));
+    const parts = fs.readdirSync(dir).sort((a, b) => parseInt(a) - parseInt(b));
+    const stamp = Date.now();
+    const finalPath = path.join(os.tmpdir(), `${stamp}-${safeName(fileName)}`);
+    const ws = fs.createWriteStream(finalPath);
+    for (const p of parts) {
+      ws.write(fs.readFileSync(path.join(dir, p)));
+    }
+    ws.end();
+    await new Promise(r => ws.on('finish', r));
+    const uploaded = [];
+    const base = (process.env.R2_PUBLIC_URL || '').replace(/\/$/, '');
+    const isZip = fileName.toLowerCase().endsWith('.zip');
+    if (isZip) {
+      // بلا كوطة: بلا حد لعدد الملفات، بلا حد للحجم
+      const zip = await unzipper.Open.file(finalPath);
+      for (const e of zip.files.filter(x => x.type === 'File')) {
+        const n = safeName(e.path);
+        if (!n) continue;
+        const Key = `qaisypro/${stamp}-${n}`;
+        await put(Key, e.uncompressedSize, e.stream());
+        uploaded.push(n);
+      }
+    } else {
+      await put(`qaisypro/${stamp}-${safeName(fileName)}`, fs.statSync(finalPath).size, fs.createReadStream(finalPath));
+      uploaded.push(fileName);
+    }
+    fs.rmSync(dir, { recursive: true, force: true });
+    fs.unlink(finalPath, () => {});
+    const urls = uploaded.map(n => `${base}/qaisypro/${stamp}-${n}`);
+    res.json({ success: true, system: 'Qaisypro', mode: 'WAHSH-NO-LIMIT', uploaded, urls, teamLink, icon, keepOpen: true });
+  } catch (e) { console.error(e); res.status(500).json({ success: false, error: e.message }); }
+});
+
+// ===== القديم ديالك - بلا كوطة =====
+const upload = multer({ dest: os.tmpdir() });
+app.post('/api/qaisypro', upload.single('file'), async (req, res) => {
   const file = req.file;
   try {
     const missing = configured();
     if (missing.length) return res.status(503).json({ success: false, error: `Missing env vars: ${missing.join(', ')}` });
-    if (!file) return res.status(400).json({ success: false, error: 'No file (field name "file")' });
+    if (!file) return res.status(400).json({ success: false, error: 'No file' });
     const name = safeName(file.originalname) || 'file';
     const isZip = name.toLowerCase().endsWith('.zip');
-    const WAR = file.size > WAR_THRESHOLD || isZip;
     const stamp = Date.now();
     const uploaded = [];
     if (isZip) {
       const dir = await unzipper.Open.file(file.path);
-      let total = 0;
       const entries = dir.files.filter((e) => e.type === 'File');
-      if (entries.length > MAX_ZIP_ENTRIES) return res.status(413).json({ success: false, error: 'Too many files in zip' });
-      for (const e of entries) {
-        total += e.uncompressedSize;
-        if (total > MAX_ZIP_TOTAL) return res.status(413).json({ success: false, error: 'Zip too large when extracted' });
-      }
+      // بلا كوطة: حيدت 2000 و 5GB
       for (const e of entries) {
         const n = safeName(e.path);
         if (!n) continue;
@@ -138,7 +175,7 @@ app.post('/api/qaisypro', (req, res, next) => {
     }
     const base = (process.env.R2_PUBLIC_URL || '').replace(/\/$/, '');
     const urls = uploaded.map(n => `${base}/qaisypro/${stamp}-${n}`);
-    res.json({ success: true, system: 'Qaisypro', mode: WAR ? 'WAR' : 'NORMAL', uploaded, urls });
+    res.json({ success: true, system: 'Qaisypro', mode: 'WAHSH-NO-LIMIT', uploaded, urls });
   } catch (e) {
     console.error(e);
     res.status(500).json({ success: false, error: e.message });
@@ -147,4 +184,4 @@ app.post('/api/qaisypro', (req, res, next) => {
   }
 });
 
-app.listen(process.env.PORT || 8080, '0.0.0.0', () => console.log('Qaisypro Ready'));
+app.listen(process.env.PORT || 8080, '0.0.0.0', () => console.log('Qaisypro الوحش بلا كوطة Ready'));
