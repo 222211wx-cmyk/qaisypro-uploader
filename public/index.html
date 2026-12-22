@@ -274,4 +274,64 @@ function qaisyApplyZoom(){
 </script>
 <!-- END TITAN BRAIN -->
 </body>
+  <script>
+// FIX: منع الملف يتحل برا - يبقى داخل البرنامج
+(function(){
+  const inp = document.getElementById('fileInput');
+  if(!inp) return;
+  // نحيدو أي سلوك قديم ديال window.open
+  const newInp = inp.cloneNode(true);
+  inp.parentNode.replaceChild(newInp, inp);
+  newInp.addEventListener('change', function(e){
+    e.preventDefault(); e.stopPropagation();
+    const f = newInp.files[0];
+    if(!f) return;
+    // 1. نعطيو إسم الملف في البلاصة ديالو
+    const fn = document.getElementById('fileName');
+    if(fn) fn.textContent = f.name;
+    const st = document.getElementById('status');
+    if(st) st.textContent = '✅ الملف واجد: ' + f.name + ' - ما تحلش برا، تحل هنا';
+    // 2. نفتحو في فيور صغير داخل البرنامج، ماشي إكران كاملة
+    let v = document.getElementById('qaisyViewer');
+    if(!v){
+      v = document.createElement('div');
+      v.id = 'qaisyViewer';
+      v.style.cssText = 'position:fixed;right:10px;bottom:10px;width:min(520px,94vw);max-height:75vh;background:#111;border:2px solid #D4AF37;border-radius:16px;z-index:9999;padding:10px;overflow:auto';
+      document.body.appendChild(v);
+    }
+    const url = URL.createObjectURL(f);
+    let inner = '';
+    if(f.type.startsWith('video/')) inner = `<video src="${url}" controls autoplay style="width:100%;border-radius:10px"></video>`;
+    else if(f.type.startsWith('image/')) inner = `<img src="${url}" style="width:100%;border-radius:10px">`;
+    else if(f.type.startsWith('audio/')) inner = `<audio src="${url}" controls autoplay style="width:100%"></audio>`;
+    else inner = `<p style="color:#fff">${f.name}</p><a href="${url}" download="${f.name}" style="color:#D4AF37">⬇️ تحميل</a>`;
+    v.innerHTML = `
+      <div style="display:flex;gap:6px;margin-bottom:8px">
+        <button onclick="document.getElementById('qaisyViewer').style.display='none'" style="background:#D4AF37;border:0;padding:8px 12px;border-radius:8px;font-weight:bold;cursor:pointer">⬅️ العودة - للصفحة السابقة</button>
+        <button onclick="qaisyZoomFix(20)" style="background:#222;color:#fff;border:0;padding:8px;border-radius:8px;cursor:pointer">➕</button>
+        <button onclick="qaisyZoomFix(-20)" style="background:#222;color:#fff;border:0;padding:8px;border-radius:8px;cursor:pointer">➖</button>
+        <button onclick="document.getElementById('qaisyViewer').style.display='none'" style="background:#222;color:#fff;border:0;padding:8px;border-radius:8px;margin-left:auto;cursor:pointer">✕</button>
+      </div>
+      <div id="qaisyStageFix">${inner}</div>
+      <p style="color:#fff;font-size:12px">الصفحة الرئيسية باقية مورا هاد الشاشة الصغيرة - ما تبدلاتش - زر اللغات و الإعدادات خدامين</p>`;
+    v.style.display = 'block';
+    // نسميو الزووم
+    window.qaisyZoomFix = function(d){
+      const s = document.getElementById('qaisyStageFix');
+      if(!s) return;
+      const cur = parseInt(s.dataset.z||'100');
+      const nz = Math.max(50, Math.min(200, cur+d));
+      s.dataset.z = nz;
+      s.style.transform = 'scale('+(nz/100)+')';
+      s.style.transformOrigin = 'top left';
+    };
+  });
+  // زر اللغات: نعطيوه كتابة باش يبان خدام
+  const allBtns = document.querySelectorAll('button');
+  allBtns.forEach(b=>{
+    if(b.id && b.id.toLowerCase().includes('lang')) b.textContent = '🌐 اللغات';
+    if(b.id && b.id.toLowerCase().includes('setting')) b.textContent = '⚙️ الإعدادات';
+  });
+})();
+</script>
 </html>
