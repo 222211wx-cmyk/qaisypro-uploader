@@ -94,7 +94,7 @@ function transcode(input, output, side) {
 }
 
 async function titanUpload(Key, stream) {
-  const { UploadId } = await s3.send(new CreateMultipartUploadCommand({ Bucket, Key, ContentType: typeOf(Key) }));
+  const { UploadId } = await s3.send(new CreateMultipartUploadCommand({ Bucket, Key, ContentType: typeOf(Key), CacheControl: 'public, max-age=31536000, immutable' }));
   try {
     const parts = [];
     let buf = Buffer.alloc(0);
