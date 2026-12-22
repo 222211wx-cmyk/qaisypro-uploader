@@ -479,5 +479,43 @@ openViewer=function(){
 };
 closeViewer=function(){ hideCenter(); closeInPage(); };
 </script>
+<!-- TITAN mobile + center viewer controls (added only) -->
+<style>
+  body{max-width:100vw;overflow-x:hidden}
+  .hdr-top,.hdr-search,.loader,.v-head,.v-tools,.v-actions,#centerHead,.links p{display:flex;flex-wrap:wrap}
+  #centerBox{width:min(520px,92vw);z-index:999999}
+  #centerHead button,#fixedBack{width:44px;height:44px;flex:none}
+  #centerStage pre{text-align:start;white-space:pre-wrap;overflow-wrap:anywhere;padding:8px;margin:0;font-size:12px}
+  @media (max-width:600px){
+    header,.hdr-nav,.v-tools{flex-wrap:wrap;font-size:14px}
+    #centerBox{width:94vw !important}
+  }
+</style>
+<script>
+// ➕ enlarges 50 -> 100 -> 150 -> 200 and starts again at 50; ➖ goes one step down
+zoomCenter=function(step){
+  const m=$('centerStage').querySelector('img,video,pre'); if(!m) return;
+  if(centerLevel===100) centerWidth=m.getBoundingClientRect().width;
+  centerLevel=step>0?(centerLevel>=200?50:centerLevel+50):Math.max(50,centerLevel-50);
+  const plain=centerLevel===100;
+  if(m.tagName==='PRE') m.style.fontSize=plain?'':12*centerLevel/100+'px';
+  else{ m.style.width=plain?'':centerWidth*centerLevel/100+'px'; m.style.maxWidth=m.style.maxHeight=plain?'':'none'; }
+  $('centerZoom').textContent=centerLevel+'%';
+};
+// text files are readable inside the center box too
+const showMedia=showCenter;
+showCenter=function(f){
+  showMedia(f);
+  if(kindOf(f)!=='message') return;
+  const pre=el('pre'); f.slice(0,100000).text().then(x=>pre.textContent=x);
+  $('centerStage').replaceChildren(pre);
+};
+// with a file open, the top ⬅️ only closes the viewer and stays on this page
+const fixedBack=$('fixedBack'), leavePage=fixedBack.onclick;
+fixedBack.onclick=function(e){
+  if($('centerBox').style.display==='block') closeViewer();
+  else leavePage.call(this,e);
+};
+</script>
 </body>
 </html>
