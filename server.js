@@ -8,8 +8,7 @@ import os from 'os';
 import fs from 'fs';
 import path from 'path';
 import unzipper from 'unzipper';
-import { S3Client, PutObjectCommand, CreateMultipartUploadCommand, UploadPartCommand, CompleteMultipartUploadCommand, AbortMultipartUploadCommand, GetObjectCommand } from '@aws-sdk/client-s3';
-import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
+import { S3Client, PutObjectCommand, CreateMultipartUploadCommand, UploadPartCommand, CompleteMultipartUploadCommand, AbortMultipartUploadCommand } from '@aws-sdk/client-s3';
 
 const app = express();
 app.disable('x-powered-by');
@@ -199,8 +198,7 @@ app.post('/api/qaisypro', upload.single('file'), async (req, res) => {
 
 app.get('/download/:fileName', async (req, res) => {
   const fileName = safeName(req.params.fileName);
-  const direct = await getSignedUrl(s3, new GetObjectCommand({ Bucket, Key: `qaisypro/${fileName}` }), { expiresIn: 3600 });
-  res.json({ ok: true, download: `${CDN_URL}/qaisypro/${fileName}`, direct, team: 'CROSS-TEAM-ONE' });
+  res.json({ ok: true, download: `${CDN_URL}/qaisypro/${fileName}`, team: 'CROSS-TEAM-ONE' });
 });
 
 app.get('/preview/:fileName', async (req, res) => {
