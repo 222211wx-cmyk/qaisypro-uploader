@@ -1,0 +1,202 @@
+// Resumable upload engine, shared by the page and service-worker.js.
+// Progress and the file itself live in IndexedDB, so either side can continue an upload.
+(() => {
+  const CHUNK = 2 * 1024 * 1024;
+  const inSW = typeof window === 'undefined';
+  const memory = new Map(); // files that did not fit in IndexedDB
+  const running = new Map(); // id -> AbortController
+  const channel = 'BroadcastChannel' in self ? new BroadcastChannel('qaisy-upload') : null;
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  let dbPromise;
+
+  const db = () => dbPromise || (dbPromise = new Promise((resolve, reject) => {
+    const r = indexedDB.open('qaisypro-uploads', 1);
+    r.onupgradeneeded = () => { r.result.createObjectStore('jobs', { keyPath: 'id' }); r.result.createObjectStore('files'); };
+    r.onsuccess = () => resolve(r.result);
+    r.onerror = () => reject(r.error);
+  }));
+  async function tx(store, mode, fn) {
+    const d = await db();
+    return new Promise((resolve, reject) => {
+      const t = d.transaction(store, mode);
+      const req = fn(t.objectStore(store));
+      t.oncomplete = () => resolve(req && req.result);
+      t.onerror = t.onabort = () => reject(t.error);
+    });
+  }
+
+  const get = (id) => tx('jobs', 'readonly', (s) => s.get(id));
+  const all = () => tx('jobs', 'readonly', (s) => s.getAll());
+  const file = async (id) => memory.get(id) || tx('files', 'readonly', (s) => s.get(id));
+  async function saveFile(id, f) {
+    memory.set(id, f);
+    try { await tx('files', 'readwrite', (s) => s.put(f, id)); return true; } catch { return false; }
+  }
+  async function remove(id) {
+    memory.delete(id);
+    await tx('files', 'readwrite', (s) => s.delete(id));
+    await tx('jobs', 'readwrite', (s) => s.delete(id));
+  }
+
+  const total = (size) => Math.max(1, Math.ceil(size / CHUNK));
+  const bytes = (j) => j.done.reduce((n, i) => n + Math.min(CHUNK, j.size - i * CHUNK), 0);
+  const percent = (j) => (j.status === 'done' ? 100 : j.size ? Math.floor(bytes(j) / j.size * 100) : 0);
+
+  const registration = async () => (inSW ? self.registration : navigator.serviceWorker?.getRegistration());
+
+  // one persistent notification per upload, rewritten as the percentage moves
+  const shown = new Map();
+  async function notify(j) {
+    try {
+      if (!self.Notification || Notification.permission !== 'granted' || j.status === 'bgfetch') return;
+      const reg = await registration();
+      if (!reg) return;
+      const tag = 'qaisy-' + j.id;
+      const away = inSW || j.bg || document.hidden;
+      if (!away || j.status === 'paused') {
+        shown.delete(j.id);
+        (await reg.getNotifications({ tag })).forEach((n) => n.close());
+        return;
+      }
+      const text = (j.status === 'done' ? j.labels.done : ['waiting', 'error', 'interrupted', 'nofile'].includes(j.status) ? j.labels.stopped : j.labels.running)
+        .replace('{p}', percent(j));
+      if (shown.get(j.id) === text) return;
+      shown.set(j.id, text);
+      await reg.showNotification(text, { tag, body: j.name, silent: true, renotify: false, requireInteraction: j.status !== 'done' });
+    } catch {}
+  }
+
+  const api = { CHUNK, closing: false, onchange: null };
+
+  async function set(id, change) {
+    let job;
+    await tx('jobs', 'readwrite', (s) => {
+      const r = s.get(id);
+      r.onsuccess = () => { job = r.result; if (job) { change(job); s.put(job); } };
+    });
+    if (job) {
+      api.onchange?.(job);
+      channel?.postMessage({ type: 'job', job });
+      notify(job);
+    }
+    return job;
+  }
+
+  if (channel) channel.onmessage = ({ data }) => {
+    if (data.type === 'job') api.onchange?.(data.job);
+    if (data.type === 'abort') running.get(data.id)?.abort();
+  };
+
+  async function create(f, labels) {
+    const job = {
+      id: crypto.randomUUID(), name: f.name, size: f.size, type: f.type, modified: f.lastModified,
+      total: total(f.size), done: [], status: 'uploading', bg: false, speed: 0, created: Date.now(), labels,
+    };
+    await tx('jobs', 'readwrite', (s) => s.put(job));
+    await saveFile(job.id, f);
+    return job;
+  }
+
+  // network trouble (offline, restart of the server) is retried; a server "error" is shown
+  async function call(url, options, signal) {
+    let res, data;
+    const limit = AbortSignal.timeout ? AbortSignal.timeout(90000) : null;
+    try {
+      res = await fetch(url, { ...options, cache: 'no-store', signal: signal && limit && AbortSignal.any ? AbortSignal.any([signal, limit]) : signal || limit || undefined });
+      data = await res.json().catch(() => null);
+    } catch (e) {
+      throw Object.assign(e, { network: true });
+    }
+    if (res.status === 409 && data) return { ...data, incomplete: true };
+    if (!res.ok || !data) throw Object.assign(new Error(data?.error || 'HTTP ' + res.status), { network: !data?.error });
+    return data;
+  }
+
+  const serverStatus = (id, signal) => call('/api/upload/status?uploadId=' + encodeURIComponent(id), {}, signal);
+
+  function chunkForm(j, f, i) {
+    const fd = new FormData();
+    fd.append('uploadId', j.id);
+    fd.append('index', i);
+    fd.append('chunk', f.slice(i * CHUNK, (i + 1) * CHUNK), 'chunk');
+    return fd;
+  }
+
+  async function complete(id, result) {
+    await set(id, (j) => { j.done = Array.from({ length: j.total }, (_, i) => i); j.status = 'done'; j.result = result; });
+    memory.delete(id);
+    await tx('files', 'readwrite', (s) => s.delete(id));
+  }
+
+  const active = (j) => j && (j.status === 'uploading' || j.status === 'processing');
+
+  async function loop(id) {
+    let j = await get(id);
+    if (!active(j)) return;
+    const ac = new AbortController();
+    running.set(id, ac);
+    const { signal } = ac;
+    try {
+      for (let pass = 0; pass < 3; pass++) {
+        const server = await serverStatus(id, signal);
+        if (server.done) return await complete(id, server.done);
+        // the server is the truth about which chunks exist
+        j = await set(id, (x) => { x.done = server.uploaded.filter((i) => i < x.total); x.error = ''; });
+        if (!active(j)) return;
+        const have = new Set(j.done);
+        const missing = Array.from({ length: j.total }, (_, i) => i).filter((i) => !have.has(i));
+        if (missing.length) {
+          const f = await file(id);
+          if (!f) return await set(id, (x) => { x.status = 'nofile'; });
+          await set(id, (x) => { if (active(x)) x.status = 'uploading'; });
+          for (const i of missing) {
+            if ((await get(id))?.status !== 'uploading') return;
+            const started = Date.now();
+            for (let attempt = 0; ; attempt++) {
+              try { await call('/api/upload/chunk', { method: 'POST', body: chunkForm(j, f, i) }, signal); break; }
+              catch (e) { if (signal.aborted || !e.network || attempt >= 2) throw e; await sleep(1000 * 2 ** attempt); }
+            }
+            const rate = Math.min(CHUNK, j.size - i * CHUNK) / Math.max(0.05, (Date.now() - started) / 1000);
+            await set(id, (x) => {
+              if (!x.done.includes(i)) x.done.push(i);
+              x.speed = x.speed ? x.speed * 0.7 + rate * 0.3 : rate;
+            });
+          }
+        }
+        for (;;) {
+          if (!active(await get(id))) return;
+          const r = await call('/api/upload/finish', {
+            method: 'POST', headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ uploadId: id, total: j.total, size: j.size, fileName: j.name, async: true }),
+          }, signal);
+          if (r.incomplete) break; // send what the server is missing
+          if (!r.processing) return await complete(id, r);
+          await set(id, (x) => { if (active(x)) x.status = 'processing'; });
+          await sleep(2000);
+        }
+      }
+      throw new Error('Missing chunks');
+    } catch (e) {
+      if (signal.aborted || api.closing) return;
+      await set(id, (x) => { if (active(x)) { x.status = e.network ? 'waiting' : 'error'; x.error = e.message; x.speed = 0; } });
+      // Background Sync: the browser wakes the service worker when the connection is back
+      if (e.network) { try { await (await registration())?.sync?.register('qaisy-upload'); } catch {} }
+    } finally {
+      if (running.get(id) === ac) running.delete(id);
+    }
+  }
+
+  // a Web Lock keeps the page and the service worker from sending the same file twice
+  function run(id, { wait = false } = {}) {
+    if (!navigator.locks) return running.has(id) ? Promise.resolve() : loop(id);
+    return navigator.locks.request('qaisy-up-' + id, wait ? {} : { ifAvailable: true }, (lock) => (lock ? loop(id) : 'busy'));
+  }
+  const locked = async (id) => (navigator.locks ? (await navigator.locks.query()).held.some((l) => l.name === 'qaisy-up-' + id) : running.has(id));
+
+  Object.assign(api, {
+    get, all, file, saveFile, remove, create, set, run, locked, percent, bytes, total, notify, chunkForm, serverStatus,
+    stop: (id) => running.get(id)?.abort(), // this context only
+    stopEverywhere: (id) => { running.get(id)?.abort(); channel?.postMessage({ type: 'abort', id }); },
+  });
+  self.QU = api;
+})();
