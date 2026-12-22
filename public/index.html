@@ -142,5 +142,136 @@ async function upload(){
   else { status.textContent = t.errorPrefix + d.error; }
 }
 </script>
+  <!-- QAISYPRO - TITAN BRAIN - LAST STEP - ADD ONLY, NO DELETE -->
+<style>
+#qaisyViewer{position:fixed;inset:0;background:rgba(0,0,0,.85);z-index:9999;display:none;align-items:center;justify-content:center;padding:12px}
+#qaisyBox{background:#111;border:2px solid #D4AF37;border-radius:16px;width:min(720px,94vw);max-height:92vh;overflow:hidden;display:flex;flex-direction:column}
+#qaisyHead{display:flex;gap:6px;align-items:center;padding:10px;background:#000;flex-wrap:wrap}
+#qaisyHead button{background:#D4AF37;color:#000;border:0;padding:8px 12px;border-radius:8px;font-weight:bold;cursor:pointer}
+#qaisyHead button.ghost{background:#222;color:#fff}
+#qaisyStage{padding:12px;overflow:auto;text-align:center;flex:1}
+#qaisyStage video,#qaisyStage img,#qaisyStage audio{max-width:100%;border-radius:10px}
+#qaisyInfo{padding:10px;font-size:13px;color:#fff;background:#1a1a1a}
+#qaisyBrainBadge{display:inline-block;background:#0f0;color:#000;padding:3px 8px;border-radius:20px;font-weight:bold;font-size:12px}
+</style>
+
+<div id="qaisyViewer">
+  <div id="qaisyBox">
+    <div id="qaisyHead">
+      <button onclick="qaisyBack()">⬅️ العودة</button>
+      <button class="ghost" onclick="qaisyZoom(-20)">➖ تصغير</button>
+      <button class="ghost" onclick="qaisyZoom(20)">➕ تكبير</button>
+      <span id="qaisyZoomLabel" style="color:#fff;font-weight:bold">100%</span>
+      <button class="ghost" onclick="qaisyBack()" style="margin-left:auto">✕ إغلاق</button>
+    </div>
+    <div id="qaisyStage"></div>
+    <div id="qaisyInfo"></div>
+  </div>
+</div>
+
+<script>
+// === TITAN BRAIN - Neural Network Challenge - Feature Classifier ===
+const QAISY_BRAIN = {
+  // شبكة عصبية بسيطة: أوزان لكل نوع ميزة
+  weights: {
+    video:   { type_video: 3.0, ext_mp4: 2.0, size_big: 1.0, name_clip: 1.0 },
+    image:   { type_image: 3.0, ext_img: 2.0, size_mid: 1.0 },
+    audio:   { type_audio: 3.0, ext_mp3: 2.0, name_voice: 1.0 },
+    message: { ext_txt: 2.0, ext_json: 2.0, name_msg: 2.0, size_small: 1.0 },
+    file:    { ext_zip: 2.0, ext_pdf: 2.0, size_big: 0.5 }
+  },
+  // خوارزمية التحدي: كل ميزة تتحدى الأخرى، الرابح هو الأعلى نقاط، باش نتفاداو التنافس
+  challenge: function(file){
+    const name = (file.name||'').toLowerCase();
+    const type = (file.type||'').toLowerCase();
+    const size = file.size||0;
+    const signals = {
+      type_video: type.startsWith('video/') ? 1:0,
+      type_image: type.startsWith('image/') ? 1:0,
+      type_audio: type.startsWith('audio/') ? 1:0,
+      ext_mp4: /\.(mp4|mov|webm|mkv)$/.test(name)?1:0,
+      ext_img: /\.(jpg|jpeg|png|webp|gif)$/.test(name)?1:0,
+      ext_mp3: /\.(mp3|wav|ogg|m4a)$/.test(name)?1:0,
+      ext_txt: /\.(txt|md|srt)$/.test(name)?1:0,
+      ext_json: /\.(json)$/.test(name)?1:0,
+      ext_zip: /\.(zip|rar)$/.test(name)?1:0,
+      ext_pdf: /\.(pdf|docx)$/.test(name)?1:0,
+      size_big: size>20*1024*1024?1:0,
+      size_mid: size>1024*1024 && size<=20*1024*1024?1:0,
+      size_small: size<=1024*1024?1:0,
+      name_clip: /clip|arena|video|فيديو/.test(name)?1:0,
+      name_voice: /voice|audio|صوت|رسالة/.test(name)?1:0,
+      name_msg: /msg|chat|message|رسائل/.test(name)?1:0
+    };
+    let best='file', bestScore=-1, scores={};
+    for(const feat in this.weights){
+      let s=0;
+      for(const k in this.weights[feat]) s += (signals[k]||0) * this.weights[feat][k];
+      // تحدي: إلا تساواو، كيربح اللي عندو الأولوية الأقل تنافس
+      scores[feat]=s;
+      if(s>bestScore){ bestScore=s; best=feat; }
+    }
+    return { feature: best, score: bestScore, scores: scores };
+  }
+};
+
+let qaisyZoomVal = 100;
+let qaisyCurrentFile = null;
+
+function qaisyOpen(file){
+  qaisyCurrentFile = file;
+  const brain = QAISY_BRAIN.challenge(file);
+  const stage = document.getElementById('qaisyStage');
+  const info = document.getElementById('qaisyInfo');
+  const url = URL.createObjectURL(file);
+  qaisyZoomVal = 100; qaisyApplyZoom();
+
+  let html = '';
+  if(brain.feature==='video') html = `<video src="${url}" controls autoplay style="width:100%"></video>`;
+  else if(brain.feature==='image') html = `<img src="${url}" id="qaisyImg">`;
+  else if(brain.feature==='audio') html = `<audio src="${url}" controls autoplay style="width:100%"></audio><p style="color:#fff">🎙️ صوت - تشغيل داخل البرنامج</p>`;
+  else if(brain.feature==='message') html = `<p style="color:#fff">💬 رسائل / نص - غادي يتحمل و يتقرا في البرنامج</p><a href="${url}" download="${file.name}" style="color:#D4AF37">⬇️ تحميل الملف</a>`;
+  else html = `<p style="color:#fff">📁 ملف - ${file.name}</p><a href="${url}" download="${file.name}" style="color:#D4AF37">⬇️ تحميل</a>`;
+
+  stage.innerHTML = html;
+  info.innerHTML = `<span id="qaisyBrainBadge">🧠 TITAN BRAIN: ${brain.feature.toUpperCase()}</span> &nbsp; <b>${file.name}</b> - ${Math.round(file.size/1024)} KB - نقاط: ${brain.score} - الميزة مفعلة بوحدها، بلا تنافس - <span style="color:#D4AF37">العودة كترجعك للصفحة السابقة، و كل الأزرار كيبقاو خدامين</span>`;
+  document.getElementById('qaisyViewer').style.display='flex';
+  // الصفحة الرئيسية كتبقى موجودة تحت، ما كتمسحش
+}
+
+function qaisyBack(){
+  document.getElementById('qaisyViewer').style.display='none';
+  // الرجوع للصفحة السابقة: شريط التحميل + الأزرار + الإعدادات + اللغات كيبقاو
+  const s = document.getElementById('status');
+  if(s) s.textContent = '✅ رجعتي للصفحة السابقة - كلشي خدام';
+  if(window.applyLang) applyLang();
+}
+
+function qaisyZoom(d){
+  qaisyZoomVal = Math.max(50, Math.min(200, qaisyZoomVal+d));
+  qaisyApplyZoom();
+}
+function qaisyApplyZoom(){
+  const l = document.getElementById('qaisyZoomLabel');
+  if(l) l.textContent = qaisyZoomVal + '%';
+  const st = document.getElementById('qaisyStage');
+  if(st) st.style.transform = `scale(${qaisyZoomVal/100})`;
+  const img = document.getElementById('qaisyImg');
+  if(img) img.style.width = qaisyZoomVal + '%';
+}
+
+// ربط تلقائي: ملي كتختار ملف، كيتحل في الإطار الصغير، ماشي في صفحة جديدة
+(function(){
+  const inp = document.getElementById('fileInput');
+  if(inp && !inp.dataset.qaisyBrain){
+    inp.dataset.qaisyBrain='1';
+    inp.addEventListener('change', ()=>{
+      const f = inp.files[0];
+      if(f) qaisyOpen(f);
+    });
+  }
+})();
+</script>
+<!-- END TITAN BRAIN -->
 </body>
 </html>
