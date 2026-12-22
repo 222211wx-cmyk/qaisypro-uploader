@@ -4,58 +4,30 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>QaisyPro - TITAN - Arena-Clips</title>
+<script src="https://cdn.tailwindcss.com"></script>
 <style>
-  *{box-sizing:border-box}
-  body{background:#000;color:#fff;font-family:sans-serif;text-align:center;margin:0}
-  button{font-family:inherit;cursor:pointer}
-  button:disabled{opacity:.5}
-  #appHeader{position:sticky;top:0;z-index:1000;background:#000;border-bottom:2px solid #D4AF37;padding:8px 10px}
-  .hdr-top{display:flex;align-items:center;gap:6px;max-width:900px;margin:0 auto}
-  .hdr-top h1{flex:1;min-width:0;margin:0;font-size:13px;color:#D4AF37}
-  .side{display:flex;gap:4px;width:76px;flex:none}
-  .side.end{justify-content:flex-end}
-  .nav-btn{background:#222;color:#fff;border:0;width:36px;height:36px;border-radius:50%;font-size:17px;flex:none}
-  .nav-btn.gold{background:#D4AF37;color:#000}
-  .back-prev{display:block;width:fit-content;max-width:900px;margin:0 auto 6px;background:#D4AF37;color:#000;border:0;border-radius:10px;padding:8px 18px;font-weight:bold;font-size:15px}
-  .hdr-search{display:flex;gap:6px;max-width:900px;margin:6px auto}
-  .hdr-search form{flex:1;min-width:0;display:flex;align-items:center;gap:6px;background:#222;border-radius:20px;padding:0 12px;height:38px}
-  .hdr-search input{flex:1;min-width:0;background:none;border:0;outline:0;color:#fff;font-size:16px;text-overflow:ellipsis}
-  .hdr-search form:focus-within{outline:2px solid #D4AF37}
-  .plus{background:#D4AF37;color:#000;border:0;width:38px;height:38px;border-radius:50%;font-size:24px;font-weight:bold;flex:none}
-  .hdr-nav{display:grid;grid-template-columns:repeat(5,1fr);gap:4px;max-width:900px;margin:0 auto 6px}
-  .hdr-nav button{display:flex;flex-direction:column;align-items:center;gap:1px;background:#222;color:#fff;border:1px solid #333;border-radius:8px;padding:4px 1px;font-size:11px;min-width:0}
-  .hdr-nav button span{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-  .hdr-nav button.rec{background:#c00}
-  @media(min-width:700px){.hdr-nav{grid-template-columns:repeat(9,1fr)}}
-  .loader{display:flex;gap:6px;max-width:900px;margin:0 auto}
-  button.choose{background:#fff;color:#000;border:0;padding:8px 12px;border-radius:8px;font-weight:bold;flex:none}
-  #dropZone{flex:1;min-width:0;border:2px dashed #D4AF37;border-radius:8px;padding:5px 8px;cursor:pointer;font-size:13px}
-  #dropZone.over{background:#332b0d}
-  #fileName{color:#D4AF37;font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-  .bar{width:100%;height:6px;background:#222;border-radius:5px;overflow:hidden}
-  .fill{height:100%;background:#D4AF37;width:0%;transition:width .2s}
-  .hdr-status{max-width:900px;margin:6px auto 0}
-  #status{font-size:12px;margin:4px 0 0;min-height:15px;overflow-wrap:anywhere}
-  @media(max-height:500px){#appHeader{padding:3px 8px}.back-prev{padding:3px 12px;font-size:13px;margin-bottom:3px}.hdr-search{margin:3px auto}.hdr-search form,.plus{height:30px}.plus{width:30px}.nav-btn{width:30px;height:30px}.hdr-nav{grid-template-columns:repeat(9,1fr);margin-bottom:3px}.loader button.choose,#dropZone{padding-top:2px;padding-bottom:2px}.hdr-status .bar{height:3px}}
+  .no-scrollbar::-webkit-scrollbar{display:none}
+  .no-scrollbar{-ms-overflow-style:none;scrollbar-width:none}
+  .tool{flex:none;display:flex;gap:6px;align-items:center;padding:6px 12px;border-radius:8px;background:#18181b;border:1px solid #27272a;color:#d4d4d8;font-size:12px}
+  .tool.gold{background:rgba(251,191,36,.1);border-color:rgba(251,191,36,.3);color:#fbbf24}
+  .tool.rec{background:#c00;color:#fff}
+  #dropZone.over{border-color:#fbbf24;background:#332b0d}
+  #resultBox:has(#result:empty){display:none}
 
-  .panel{display:none;position:fixed;top:var(--hh,220px);bottom:0;inset-inline-start:0;width:min(300px,85vw);background:#111;border-inline-end:1px solid #D4AF37;padding:16px;z-index:900;text-align:start;overflow:auto}
+  .panel{display:none;position:fixed;top:var(--hh,220px);bottom:0;inset-inline-start:0;width:min(300px,85vw);background:#111;color:#fff;border-inline-end:1px solid #D4AF37;padding:16px;z-index:900;text-align:start;overflow:auto}
   .panel.open{display:block}
   .drawer-item{display:block;width:100%;background:none;color:#fff;border:0;border-bottom:1px solid #222;padding:11px 0;text-align:start;font-size:15px}
   .drawer-item.danger{color:#ff5555}
-  .wide{display:block;width:100%;margin-top:12px;padding:10px;border-radius:8px;border:0}
+  .wide{display:block;width:100%;margin-top:12px;padding:10px;border-radius:8px;border:0;background:#fbbf24;color:#000;font-weight:bold}
   .panel select{width:100%;padding:10px;border-radius:8px;background:#000;color:#fff}
   #langMenu{width:100%;border:0}
   .lang-list{display:flex;flex-direction:column;gap:8px;max-width:480px;margin:0 auto}
   .lang-item{display:flex;justify-content:space-between;align-items:center;width:100%;min-height:52px;flex:none;background:#262626;color:#fff;border:0;border-radius:12px;padding:12px 16px;font-size:16px;font-weight:bold}
   .lang-item.active{background:#D4AF37;color:#000}
 
-  main{padding:0 12px 20px}
-  .box{background:#111;padding:15px;border-radius:12px;border:1px solid #222;max-width:500px;margin:15px auto}
-  button.upload{background:#D4AF37;color:#000;border:0;padding:12px 18px;border-radius:8px;font-weight:bold;width:100%;margin-top:8px;font-size:16px}
-  .links p{word-break:break-all;font-size:13px}
-  .links a,#viewerStage a{color:#D4AF37}
-  .links button{margin:4px;padding:6px 10px;border-radius:8px;border:0}
-  .how{background:#0a0a0a;border:1px dashed #D4AF37;border-radius:10px;padding:12px;margin-top:15px;text-align:start}
+  .links p{word-break:break-all;font-size:12px;margin-top:8px}
+  .links a,#viewerStage a{color:#fbbf24}
+  .links button{margin-top:6px;padding:6px 12px;border-radius:8px;border:0;background:#fbbf24;color:#000;font-weight:bold}
 
   /* viewer: a small box inside the page, never full screen, never over the header */
   #viewer{display:none;max-width:500px;margin:12px auto 0;background:#111;border:2px solid #D4AF37;border-radius:14px;padding:10px;scroll-margin-top:var(--hh,220px)}
@@ -75,48 +47,37 @@
   #viewerInfo{font-size:12px;opacity:.8;margin:8px 0 0;overflow-wrap:anywhere}
 </style>
 </head>
-<body>
-<header id="appHeader">
-  <button class="back-prev" onclick="goBack()">⬅️ <span data-i18n="backPrev">Back - Previous page</span></button>
-  <div class="hdr-top">
-    <div class="side">
-      <button class="nav-btn" onclick="goHome()" data-i18n-aria="home" aria-label="Home">🏠</button>
+<body class="bg-[#09090b] text-zinc-100 font-sans antialiased min-h-screen flex flex-col selection:bg-amber-400 selection:text-black">
+<header id="appHeader" class="sticky top-0 z-30 bg-[#09090b]/90 backdrop-blur-md border-b border-zinc-800/80 px-4 py-3">
+  <div class="max-w-md mx-auto flex items-center justify-between gap-2">
+    <button id="fixedBack" type="button" class="flex items-center gap-1.5 text-xs font-medium bg-zinc-900 hover:bg-zinc-800 text-amber-400 border border-zinc-800 px-3 py-1.5 rounded-full" onclick="var b=document.getElementById('centerBox');if(b)b.style.display='none';var s=document.getElementById('centerStage');if(s)s.innerHTML='';var v=document.getElementById('viewer');if(v)v.classList.remove('open');if(window.history.length>1){window.history.back()}else{window.location.href='/'}"><span>←</span><span data-i18n="back">Back</span></button>
+    <div class="text-center min-w-0" dir="ltr">
+      <span class="text-[11px] font-bold tracking-wider uppercase text-amber-400 block">QaisyPro • TITAN</span>
+      <span class="text-[10px] text-zinc-400">CROSS TEAM ONE</span>
     </div>
-    <h1 dir="ltr" data-i18n="title">QaisyPro - TITAN - CROSS TEAM ONE</h1>
-    <div class="side end">
-      <button class="nav-btn gold" id="langBtn" onclick="togglePanel('langMenu')" data-i18n-aria="languages" aria-label="Languages">🌐</button>
+    <div class="flex gap-1.5">
+      <button id="langBtn" class="p-2 rounded-lg bg-zinc-900 border border-zinc-800 text-sm leading-5" onclick="togglePanel('langMenu')" data-i18n-aria="languages" aria-label="Languages">🌐</button>
+      <button id="menuToggleBtn" class="p-2 rounded-lg bg-zinc-900 border border-zinc-800 text-zinc-300 hover:text-amber-400" onclick="togglePanel('sideMenu')" data-i18n-aria="menuTitle" aria-label="Menu">
+        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16"/></svg>
+      </button>
     </div>
   </div>
-  <div class="hdr-search">
-    <form role="search" onsubmit="return false">
-      <span aria-hidden="true">🔍</span>
-      <input id="q" type="search" autocomplete="off" oninput="search()" data-i18n-ph="search" data-i18n-aria="search" placeholder="Title, caption, #tag or create" aria-label="Title, caption, #tag or create">
+  <div class="max-w-md mx-auto mt-3">
+    <form role="search" onsubmit="return false" class="relative">
+      <input id="q" type="search" autocomplete="off" oninput="search()" data-i18n-ph="search" data-i18n-aria="search" placeholder="Title, caption, #tag or create" aria-label="Title, caption, #tag or create" class="w-full bg-zinc-900/90 border border-zinc-800 focus:border-amber-400 rounded-xl ps-9 pe-4 py-2 text-base text-zinc-100 placeholder-zinc-500 outline-none">
+      <svg class="w-4 h-4 text-zinc-500 absolute start-3 top-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/></svg>
     </form>
-    <button class="plus" onclick="pickFile()" data-i18n-aria="import" aria-label="Import Here">+</button>
   </div>
-  <nav class="hdr-nav">
-    <button onclick="togglePanel('sideMenu')">☰ <span data-i18n="menuTitle">Menu</span></button>
-    <button onclick="doTools()">🛠️ <span data-i18n="menuTools">Tools</span></button>
-    <button onclick="doPublish()">📢 <span data-i18n="menuPublish">Publish</span></button>
-    <button onclick="doShare()">🔗 <span data-i18n="menuShare">Share</span></button>
-    <button class="recBtn" onclick="doRecord()">🎙️ <span data-i18n="menuRecord">Record</span></button>
-    <button onclick="doDownload()">⬇️ <span data-i18n="menuDownload">Download</span></button>
-    <button onclick="openProject()">📁 <span data-i18n="projectShort">Project</span></button>
-    <button onclick="doExport()">📤 <span data-i18n="menuExport">Export</span></button>
-    <button id="settingsBtn" onclick="togglePanel('settingsPanel')">⚙️ <span data-i18n="settings">Settings</span></button>
+  <nav class="max-w-md mx-auto mt-3 flex items-center gap-2 overflow-x-auto no-scrollbar">
+    <button class="tool gold" onclick="doTools()">⚡ <span data-i18n="menuTools">Tools</span></button>
+    <button class="tool" onclick="doPublish()"><span data-i18n="menuPublish">Publish</span></button>
+    <button class="tool recBtn" onclick="doRecord()"><span data-i18n="menuRecord">Record</span></button>
+    <button class="tool" onclick="openProject()"><span data-i18n="projectShort">Project</span></button>
+    <button class="tool" onclick="doExport()"><span data-i18n="menuExport">Export</span></button>
+    <button class="tool" onclick="doShare()"><span data-i18n="menuShare">Share</span></button>
+    <button class="tool" id="settingsBtn" onclick="togglePanel('settingsPanel')"><span data-i18n="settings">Settings</span></button>
   </nav>
-  <div class="loader">
-    <button class="choose" onclick="pickFile()" data-i18n="choose">Choose File</button>
-    <div id="dropZone" ondblclick="pickFile()">
-      <b>📂 <span data-i18n="import">Import Here</span> - <span data-i18n="dragDrop">Drag &amp; Drop</span></b>
-      <div id="fileName" data-i18n="noFile">No file chosen</div>
-    </div>
-    <input type="file" id="fileInput" hidden>
-  </div>
-  <div class="hdr-status">
-    <div class="bar"><div id="arenaBar" class="fill"></div></div>
-    <p id="status" role="status"></p>
-  </div>
+  <p id="status" role="status" class="max-w-md mx-auto mt-2 text-xs text-amber-400 break-all empty:hidden"></p>
 </header>
 
 <div id="langMenu" class="panel">
@@ -174,19 +135,43 @@
     </div>
   </section>
 
-  <div class="box">
-    <h3 data-i18n="brand">⚡ Arena-Clips - GDNA-ARENA</h3>
-    <p data-i18n="tagline">Take / Paste / Share - Powered by TITAN</p>
-    <p id="arenaStatus" data-i18n="ready">Ready...</p>
-    <p id="arenaPercent">0%</p>
-    <p style="font-size:13px;opacity:.8" data-i18n="importNote">2 Clicks with PC to choose file - Or Drag &amp; Drop here</p>
-    <button class="upload" id="uploadBtn" onclick="upload()" data-i18n="upload">Upload - QAISYPRO</button>
-    <div id="result" class="links"></div>
-    <div class="how">
-      <b data-i18n="howTitle">How to use - 3 steps</b>
-      <p style="margin:8px 0;font-size:14px;line-height:1.6"><span data-i18n="step1">1. Choose File</span><br><span data-i18n="step2">2. Click Upload</span><br><span data-i18n="step3">3. Copy Link</span></p>
-      <p style="font-size:13px;opacity:.8" data-i18n="howNote">What you get? A link.</p>
-    </div>
+  <div class="max-w-md w-full mx-auto px-4 py-5 flex flex-col gap-5">
+    <section class="bg-zinc-900/70 border border-zinc-800 rounded-2xl p-5 shadow-xl">
+      <div class="text-center mb-4">
+        <div class="inline-flex px-3 py-1 rounded-full bg-amber-400/10 text-amber-400 text-xs font-semibold mb-2" data-i18n="brand">⚡ Arena-Clips - GDNA-ARENA</div>
+        <p class="text-sm font-bold text-white" data-i18n="tagline">Take / Paste / Share - Powered by TITAN</p>
+      </div>
+      <div id="dropZone" role="button" tabindex="0" onclick="pickFile()" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();pickFile()}" class="border-2 border-dashed border-zinc-700 hover:border-amber-400/70 bg-zinc-950/60 rounded-xl p-6 text-center cursor-pointer transition">
+        <div class="w-12 h-12 mx-auto mb-3 rounded-full bg-zinc-900 border border-zinc-800 flex items-center justify-center text-amber-400">
+          <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12"/></svg>
+        </div>
+        <p class="text-sm font-medium text-zinc-200"><span data-i18n="choose">Choose File</span></p>
+        <p class="text-[11px] text-zinc-500 mt-1" data-i18n="dragDrop">Drag &amp; Drop</p>
+        <p id="fileName" class="text-xs text-amber-400 mt-2 break-all" data-i18n="noFile">No file chosen</p>
+      </div>
+      <input type="file" id="fileInput" hidden>
+      <div class="mt-4">
+        <div class="flex items-center justify-between text-xs mb-1.5">
+          <span id="arenaStatus" class="text-zinc-400 font-medium" data-i18n="ready">Ready...</span>
+          <span id="arenaPercent" class="text-amber-400 font-bold">0%</span>
+        </div>
+        <div class="w-full h-2 bg-zinc-950 rounded-full overflow-hidden border border-zinc-800"><div id="arenaBar" class="h-full bg-amber-400 transition-all duration-300" style="width:0%"></div></div>
+      </div>
+      <button class="w-full mt-4 py-3.5 px-4 rounded-xl bg-amber-400 hover:bg-amber-300 active:scale-[0.99] text-zinc-950 font-bold text-sm shadow-lg shadow-amber-400/10 disabled:opacity-60" id="uploadBtn" onclick="upload()" data-i18n="upload">Upload - QAISYPRO</button>
+      <div id="resultBox" class="mt-4 p-3.5 rounded-xl bg-zinc-950 border border-emerald-500/40">
+        <p class="text-xs text-emerald-400 font-medium" data-i18n="done">Done ✅</p>
+        <div id="result" class="links"></div>
+      </div>
+    </section>
+    <section class="bg-zinc-900/40 border border-zinc-800/80 rounded-2xl p-4">
+      <h2 class="text-xs font-bold uppercase tracking-wider text-amber-400 mb-3" data-i18n="howTitle">How to use - 3 steps</h2>
+      <ul class="space-y-2.5 text-xs text-zinc-300">
+        <li data-i18n="step1">1. Choose File</li>
+        <li data-i18n="step2">2. Click Upload</li>
+        <li data-i18n="step3">3. Copy Link</li>
+      </ul>
+      <p class="text-[11px] text-zinc-500 mt-3" data-i18n="howNote">What you get? A link.</p>
+    </section>
   </div>
 </main>
 
@@ -414,8 +399,6 @@ applyLang(currentLang);
 
 <!-- center viewer + fixed back button (added only) -->
 <style>
-  .hdr-top{padding-left:56px} /* room for the fixed back button */
-  #fixedBack{position:fixed;top:10px;left:10px;z-index:999999;width:48px;height:48px;padding:0;border:0;border-radius:50%;background:#D4AF37;color:#000;font-size:22px}
   #centerBox{display:none;position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);width:min(640px,92vw);box-sizing:border-box;padding:8px;background:#111;border:2px solid #D4AF37;border-radius:16px;z-index:999998}
   body:has(.panel.open) #centerBox{visibility:hidden} /* menus and languages stay usable */
   #centerHead{display:flex;justify-content:center;align-items:center;gap:8px}
@@ -428,7 +411,6 @@ applyLang(currentLang);
   /* the file shows in the center box; the old section keeps its info and action buttons */
   #viewer .v-head,#viewer #viewerTools,#viewer #viewerStage{display:none !important}
 </style>
-<button id="fixedBack" type="button" aria-label="Back" onclick="var b=document.getElementById('centerBox');if(b)b.style.display='none';var s=document.getElementById('centerStage');if(s)s.innerHTML='';var v=document.getElementById('viewer');if(v)v.classList.remove('open');if(window.history.length>1){window.history.back()}else{window.location.href='/'}">⬅️</button>
 <div id="centerBox" role="dialog" dir="ltr">
   <div id="centerHead">
     <button type="button" aria-label="Back" onclick="closeViewer()">⬅️</button>
@@ -482,12 +464,12 @@ closeViewer=function(){ hideCenter(); closeInPage(); };
 <!-- TITAN mobile + center viewer controls (added only) -->
 <style>
   body{max-width:100vw;overflow-x:hidden}
-  .hdr-top,.hdr-search,.loader,.v-head,.v-tools,.v-actions,#centerHead,.links p{display:flex;flex-wrap:wrap}
+  .v-head,.v-tools,.v-actions,#centerHead,.links p{display:flex;flex-wrap:wrap}
   #centerBox{width:min(520px,92vw);z-index:999999}
-  #centerHead button,#fixedBack{width:44px;height:44px;flex:none}
+  #centerHead button{width:44px;height:44px;flex:none}
   #centerStage pre{text-align:start;white-space:pre-wrap;overflow-wrap:anywhere;padding:8px;margin:0;font-size:12px}
   @media (max-width:600px){
-    header,.hdr-nav,.v-tools{flex-wrap:wrap;font-size:14px}
+    .v-tools{flex-wrap:wrap;font-size:14px}
     #centerBox{width:94vw !important}
   }
 </style>
