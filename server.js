@@ -8,6 +8,7 @@ import os from 'os';
 import fs from 'fs';
 import path from 'path';
 import { pipeline } from 'stream/promises';
+import { spawn } from 'child_process';
 import unzipper from 'unzipper';
 import { S3Client, PutObjectCommand, CreateMultipartUploadCommand, UploadPartCommand, CompleteMultipartUploadCommand, AbortMultipartUploadCommand } from '@aws-sdk/client-s3';
 
@@ -62,8 +63,38 @@ function safeName(p) {
   return path.posix.normalize(p.replace(/\\/g, '/')).split('/').filter((s) => s && s !== '..' && s !== '.').join('/');
 }
 
+// R2 serves a file with the type it was stored with; without it a video link downloads instead of playing.
+const TYPES = {
+  mp4: 'video/mp4', m4v: 'video/mp4', mov: 'video/quicktime', webm: 'video/webm', mkv: 'video/x-matroska',
+  mp3: 'audio/mpeg', m4a: 'audio/mp4', wav: 'audio/wav', ogg: 'audio/ogg',
+  jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', gif: 'image/gif',
+  pdf: 'application/pdf', txt: 'text/plain; charset=utf-8', srt: 'text/plain; charset=utf-8', json: 'application/json', zip: 'application/zip',
+};
+const typeOf = (name) => TYPES[path.extname(name).slice(1).toLowerCase()] || 'application/octet-stream';
+// names with spaces, #, ? or Arabic letters must still give a link that can be copied and opened
+const linkFor = (stamp, name) => `${CDN_URL}/qaisypro/${stamp}-${name.split('/').map(encodeURIComponent).join('/')}`;
+
+// Optional 1080p / 720p copy. The number is the short side, so portrait video works too; never upscales.
+let transcodeQueue = Promise.resolve();
+function transcode(input, output, side) {
+  const run = () => new Promise((resolve, reject) => {
+    const scale = `scale=w='if(gt(iw,ih),-2,trunc(min(iw,${side})/2)*2)':h='if(gt(iw,ih),trunc(min(ih,${side})/2)*2,-2)'`;
+    const ff = spawn('ffmpeg', ['-v', 'error', '-nostdin', '-y', '-protocol_whitelist', 'file,pipe', '-i', input,
+      '-map', '0:v:0', '-map', '0:a:0?', '-vf', scale, '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '23',
+      '-pix_fmt', 'yuv420p', '-threads', '2', '-c:a', 'aac', '-b:a', '128k', '-movflags', '+faststart', output],
+      { stdio: ['ignore', 'ignore', 'pipe'] });
+    let err = '';
+    ff.stderr.on('data', (d) => { err = (err + d).slice(-2000); });
+    ff.on('error', reject);
+    ff.on('close', (code) => (code === 0 ? resolve() : reject(new Error(`ffmpeg ${code}: ${err}`))));
+  });
+  const job = transcodeQueue.then(run); // one at a time, so uploads keep being served
+  transcodeQueue = job.catch(() => {});
+  return job;
+}
+
 async function titanUpload(Key, stream) {
-  const { UploadId } = await s3.send(new CreateMultipartUploadCommand({ Bucket, Key }));
+  const { UploadId } = await s3.send(new CreateMultipartUploadCommand({ Bucket, Key, ContentType: typeOf(Key), CacheControl: 'public, max-age=31536000, immutable' }));
   try {
     const parts = [];
     let buf = Buffer.alloc(0);
@@ -85,10 +116,6 @@ async function titanUpload(Key, stream) {
     await s3.send(new AbortMultipartUploadCommand({ Bucket, Key, UploadId })).catch(() => {});
     throw e;
   }
-}
-
-async function put(Key, size, stream, ContentType) {
-  return titanUpload(Key, stream);
 }
 
 const healthHandler = (_req, res) => {
@@ -151,8 +178,8 @@ app.get('/api/upload/status', (req, res) => {
   res.json({ uploaded: listChunks(dir), processing: jobs.has(req.query.uploadId), done: readDone(dir) });
 });
 
-async function publish(dir, { teamLink = 'hassania', fileName = 'clip.mp4', icon = 'video', signalMap = {} }) {
-  const name = safeName(fileName) || 'file';
+async function publish(dir, { teamLink = 'hassania', fileName = 'clip.mp4', icon = 'video', signalMap = {}, quality }) {
+  let name = safeName(fileName) || 'file';
   const stamp = Date.now();
   const finalPath = path.join(incomingDir, `${stamp}-${path.basename(dir)}`);
   try {
@@ -160,25 +187,39 @@ async function publish(dir, { teamLink = 'hassania', fileName = 'clip.mp4', icon
       for (const i of listChunks(dir)) yield* fs.createReadStream(path.join(dir, `${i}.part`));
     }, fs.createWriteStream(finalPath));
     const uploaded = [];
+    let qualityFailed = false;
     if (name.toLowerCase().endsWith('.zip')) {
       const zip = await unzipper.Open.file(finalPath);
       for (const e of zip.files.filter((x) => x.type === 'File')) {
         const n = safeName(e.path);
         if (!n) continue;
-        await put(`qaisypro/${stamp}-${n}`, e.uncompressedSize, e.stream());
+        await titanUpload(`qaisypro/${stamp}-${n}`, e.stream());
         uploaded.push(n);
       }
     } else {
-      await put(`qaisypro/${stamp}-${name}`, fs.statSync(finalPath).size, fs.createReadStream(finalPath));
+      let source = finalPath;
+      const side = { '1080p': 1080, '720p': 720 }[quality];
+      if (side && typeOf(name).startsWith('video/')) {
+        try {
+          await transcode(finalPath, `${finalPath}.mp4`, side);
+          source = `${finalPath}.mp4`;
+          name = `${name.slice(0, name.length - path.extname(name).length)}-${quality}.mp4`;
+        } catch (e) {
+          console.error(e); // the upload must not be lost: publish the original and say so
+          qualityFailed = true;
+        }
+      }
+      await titanUpload(`qaisypro/${stamp}-${name}`, fs.createReadStream(source));
       uploaded.push(name);
     }
-    const urls = uploaded.map((n) => `${CDN_URL}/qaisypro/${stamp}-${n}`);
-    const result = { success: true, system: 'Qaisypro', mode: 'TITAN', team: 'CROSS-TEAM-ONE', via: pickBestNode(signalMap), uploaded, urls, teamLink, icon, keepOpen: true };
+    const urls = uploaded.map((n) => linkFor(stamp, n));
+    const result = { success: true, system: 'Qaisypro', mode: 'TITAN', team: 'CROSS-TEAM-ONE', via: pickBestNode(signalMap), uploaded, urls, teamLink, icon, keepOpen: true, qualityFailed };
     fs.writeFileSync(path.join(dir, 'done.json'), JSON.stringify(result));
     for (const i of listChunks(dir)) fs.rmSync(path.join(dir, `${i}.part`), { force: true });
     return result;
   } finally {
     fs.rm(finalPath, { force: true }, () => {});
+    fs.rm(`${finalPath}.mp4`, { force: true }, () => {});
   }
 }
 
@@ -232,15 +273,14 @@ app.post('/api/qaisypro', upload.single('file'), async (req, res) => {
       for (const e of entries) {
         const n = safeName(e.path);
         if (!n) continue;
-        await put(`qaisypro/${stamp}-${n}`, e.uncompressedSize, e.stream());
+        await titanUpload(`qaisypro/${stamp}-${n}`, e.stream());
         uploaded.push(n);
       }
     } else {
-      await put(`qaisypro/${stamp}-${name}`, file.size, fs.createReadStream(file.path), file.mimetype);
+      await titanUpload(`qaisypro/${stamp}-${name}`, fs.createReadStream(file.path));
       uploaded.push(name);
     }
-    const base = CDN_URL;
-    const urls = uploaded.map(n => `${base}/qaisypro/${stamp}-${n}`);
+    const urls = uploaded.map((n) => linkFor(stamp, n));
     res.json({ success: true, system: 'Qaisypro', mode: 'TITAN', team: 'CROSS-TEAM-ONE', uploaded, urls });
   } catch (e) {
     console.error(e);

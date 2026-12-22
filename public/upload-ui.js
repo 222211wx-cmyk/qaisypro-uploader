@@ -19,14 +19,15 @@ function backup(j) {
 const dropBackup = (id) => { try { localStorage.removeItem(BACKUP + id); } catch {} };
 
 function finished(j) {
-  const urls = j.result.urls.map((u) => encodeURI(u));
+  const urls = j.result.urls; // already encoded by the server
   if (!projects().some((p) => p.urls[0] === urls[0])) {
     store.set('qaisypro-projects', JSON.stringify([{ name: j.name, urls, date: new Date().toISOString() }, ...projects()].slice(0, 100)));
   }
   if (current && sameFile(j, current)) currentUrls = urls;
-  $('result').replaceChildren(...urls.map(linkRow));
-  say(() => t().uploaded + j.result.uploaded.join(', '));
+  showResult(urls.map(linkRow));
+  say(() => (j.result.qualityFailed ? t().qFailed + ' ' : '') + t().uploaded + j.result.uploaded.join(', '));
   setProgress(100); arena('done');
+  $('resultBox').scrollIntoView({ block: 'center' });
 }
 
 QU.onchange = (j) => {
@@ -112,10 +113,10 @@ async function upload() {
   if (upload.creating) return;
   upload.creating = true;
   let j;
-  try { j = await QU.create(f, labels()); } catch (e) { say(() => t().errorPrefix + e.message); return; } finally { upload.creating = false; }
+  try { j = await QU.create(f, labels(), quality); } catch (e) { say(() => t().errorPrefix + e.message); return; } finally { upload.creating = false; }
   navigator.storage?.persist?.();
   focusId = j.id; jobs.set(j.id, j); backup(j);
-  $('result').replaceChildren(); say(() => t().sending + f.name);
+  showResult(); say(() => t().sending + f.name);
   await start(j);
 }
 

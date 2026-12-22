@@ -40,7 +40,7 @@
 
   const total = (size) => Math.max(1, Math.ceil(size / CHUNK));
   const bytes = (j) => j.done.reduce((n, i) => n + Math.min(CHUNK, j.size - i * CHUNK), 0);
-  const percent = (j) => (j.status === 'done' ? 100 : j.size ? Math.floor(bytes(j) / j.size * 100) : 0);
+  const percent = (j) => (j.status === 'done' ? 100 : j.size ? Math.min(99, Math.floor(bytes(j) / j.size * 100)) : 0);
 
   const registration = async () => (inSW ? self.registration : navigator.serviceWorker?.getRegistration());
 
@@ -87,10 +87,10 @@
     if (data.type === 'abort') running.get(data.id)?.abort();
   };
 
-  async function create(f, labels) {
+  async function create(f, labels, quality = 'original') {
     const job = {
       id: crypto.randomUUID(), name: f.name, size: f.size, type: f.type, modified: f.lastModified,
-      total: total(f.size), done: [], status: 'uploading', bg: false, speed: 0, created: Date.now(), labels,
+      total: total(f.size), done: [], status: 'uploading', bg: false, speed: 0, created: Date.now(), labels, quality,
     };
     await tx('jobs', 'readwrite', (s) => s.put(job));
     await saveFile(job.id, f);
@@ -167,7 +167,7 @@
           if (!active(await get(id))) return;
           const r = await call('/api/upload/finish', {
             method: 'POST', headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ uploadId: id, total: j.total, size: j.size, fileName: j.name, async: true }),
+            body: JSON.stringify({ uploadId: id, total: j.total, size: j.size, fileName: j.name, quality: j.quality, async: true }),
           }, signal);
           if (r.incomplete) break; // send what the server is missing
           if (!r.processing) return await complete(id, r);
