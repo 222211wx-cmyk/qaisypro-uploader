@@ -23,7 +23,9 @@
   .job-actions .job-x{flex:0 0 40px}
   .job-actions button:disabled{opacity:.6}
   #dropZone.over{border-color:#fbbf24;background:#332b0d}
-  #resultBox:has(#result:empty){display:none}
+  .q-row{display:flex;gap:6px;margin-top:4px}
+  .q-row button{flex:1;min-height:40px;border-radius:8px;border:1px solid #27272a;background:#18181b;color:#d4d4d8;font-size:13px;font-weight:bold}
+  .q-row button[aria-pressed="true"]{background:#fbbf24;border-color:#fbbf24;color:#000}
 
   .panel{display:none;position:fixed;top:var(--hh,220px);bottom:0;inset-inline-start:0;width:min(300px,85vw);background:#111;color:#fff;border-inline-end:1px solid #D4AF37;padding:16px;z-index:900;text-align:start;overflow:auto}
   .panel.open{display:block}
@@ -68,9 +70,6 @@
     </div>
     <div class="flex gap-1.5">
       <button id="langBtn" class="p-2 rounded-lg bg-zinc-900 border border-zinc-800 text-sm leading-5" onclick="togglePanel('langMenu')" data-i18n-aria="languages" aria-label="Languages">🌐</button>
-      <button id="menuToggleBtn" class="p-2 rounded-lg bg-zinc-900 border border-zinc-800 text-zinc-300 hover:text-amber-400" onclick="togglePanel('sideMenu')" data-i18n-aria="menuTitle" aria-label="Menu">
-        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16"/></svg>
-      </button>
     </div>
   </div>
   <div class="max-w-md mx-auto mt-3">
@@ -79,7 +78,7 @@
       <svg class="w-4 h-4 text-zinc-500 absolute start-3 top-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/></svg>
     </form>
   </div>
-  <nav class="max-w-md mx-auto mt-3 flex items-center gap-2 overflow-x-auto no-scrollbar">
+  <nav class="max-w-md mx-auto mt-3 flex flex-wrap items-center gap-2">
     <button class="tool gold" onclick="doTools()">⚡ <span data-i18n="menuTools">Tools</span></button>
     <button class="tool" onclick="doPublish()"><span data-i18n="menuPublish">Publish</span></button>
     <button class="tool recBtn" onclick="doRecord()"><span data-i18n="menuRecord">Record</span></button>
@@ -96,26 +95,10 @@
   <div id="langList" class="lang-list"></div>
   <button class="wide" onclick="closePanels()" data-i18n="closeBtn">Close</button>
 </div>
-<div id="sideMenu" class="panel">
-  <b data-i18n="menuTitle">Menu</b>
-  <button class="drawer-item" onclick="doTools()">🛠️ <span data-i18n="menuTools">Tools</span></button>
-  <button class="drawer-item" onclick="doPublish()">📢 <span data-i18n="menuPublish">Publish</span></button>
-  <button class="drawer-item" onclick="doShare()">🔗 <span data-i18n="menuShare">Share</span></button>
-  <button class="drawer-item recBtn" onclick="doRecord()">🎙️ <span data-i18n="menuRecord">Record</span></button>
-  <button class="drawer-item" onclick="doDownload()">⬇️ <span data-i18n="menuDownload">Download</span></button>
-  <button class="drawer-item" onclick="openProject()">📁 <span data-i18n="menuProject">Project - New / My Projects</span></button>
-  <button class="drawer-item" onclick="doExport()">📤 <span data-i18n="menuExport">Export</span></button>
-  <button class="drawer-item danger" onclick="doDelete()" data-i18n="deleteBtn">🗑️ Delete</button>
-  <button class="wide" onclick="closePanels()" data-i18n="closeBtn">Close</button>
-</div>
 <div id="settingsPanel" class="panel">
   <b data-i18n="settings">Settings</b>
-  <p style="font-size:13px;opacity:.8" data-i18n="languages">Languages</p>
-  <div id="settingsLang" class="lang-list"></div>
   <p style="font-size:13px;opacity:.8" data-i18n="settingsQuality">Quality</p>
-  <select><option data-i18n="qHd">HD - 1080p</option><option>4K</option><option data-i18n="qLow">Low - 720p</option></select>
-  <p style="font-size:13px;opacity:.8" data-i18n="settingsStorage">Storage</p>
-  <select><option data-i18n="cloud">R2 - Cloud</option><option data-i18n="local">Local</option></select>
+  <div class="q-row" data-quality></div>
   <button class="wide" onclick="closePanels()" data-i18n="closeBtn">Close</button>
 </div>
 <div id="projectPanel" class="panel">
@@ -137,10 +120,6 @@
     <div id="viewerStage"></div>
     <p id="viewerInfo"></p>
     <div class="v-actions">
-      <button onclick="doPublish()" data-i18n="publishBtn">📢 Publish</button>
-      <button onclick="doShare()" data-i18n="shareBtn">🔗 Share</button>
-      <button class="recBtn" onclick="doRecord()" data-i18n="recordBtn">🎙️ Record</button>
-      <button onclick="doTools()" data-i18n="toolsBtn">🛠️ Tools</button>
       <button onclick="doDownload()" data-i18n="downloadBtn2">⬇️ Download</button>
       <button onclick="doDelete()" data-i18n="deleteBtn">🗑️ Delete</button>
     </div>
@@ -169,8 +148,12 @@
         </div>
         <div class="w-full h-2 bg-zinc-950 rounded-full overflow-hidden border border-zinc-800"><div id="arenaBar" class="h-full bg-amber-400 transition-all duration-300" style="width:0%"></div></div>
       </div>
+      <div id="qualityBox" class="mt-4">
+        <p class="text-xs text-zinc-400 mb-1.5" data-i18n="settingsQuality">Quality</p>
+        <div class="q-row" data-quality></div>
+      </div>
       <button class="w-full mt-4 py-3.5 px-4 rounded-xl bg-amber-400 hover:bg-amber-300 active:scale-[0.99] text-zinc-950 font-bold text-sm shadow-lg shadow-amber-400/10 disabled:opacity-60" id="uploadBtn" onclick="upload()" data-i18n="upload">Upload - QAISYPRO</button>
-      <div id="resultBox" class="mt-4 p-3.5 rounded-xl bg-zinc-950 border border-emerald-500/40">
+      <div id="resultBox" hidden class="mt-4 p-3.5 rounded-xl bg-zinc-950 border border-emerald-500/40">
         <p class="text-xs text-emerald-400 font-medium" data-i18n="done">Done ✅</p>
         <div id="result" class="links"></div>
       </div>
@@ -210,7 +193,7 @@ function applyLang(lang){
   document.title=t().title;
   if(current) $('fileName').textContent=current.name;
   if(recorder) document.querySelectorAll('.recBtn').forEach(b=>b.textContent='⏹ '+t().recStop);
-  for(const box of [$('langList'),$('settingsLang')]){
+  for(const box of [$('langList')]){
     box.replaceChildren(...LANGS.map(([code,label])=>{
       const active=code===currentLang, b=el('button'), name=el('span',label);
       name.dir='auto'; b.append(name,el('span',active?'✓':''));
@@ -219,6 +202,7 @@ function applyLang(lang){
     }));
   }
   // texts written by the script
+  renderQuality();
   $('status').textContent=statusText();
   renderInfo(); renderProjects();
   if(typeof renderJobs==='function') renderJobs();
@@ -252,7 +236,8 @@ document.addEventListener('drop',e=>{ if(!hasFiles(e)) return; e.preventDefault(
 function setFile(f){
   current=f; currentUrls=null;
   $('fileName').textContent=f.name; delete $('fileName').dataset.i18n;
-  $('result').replaceChildren();
+  showResult();
+  $('qualityBox').hidden=kindOf(f)!=='video';
   if(repickId) reattach(f);
   else if(!jobs.size){ setProgress(0); say(''); arena('ready'); }
   openViewer();
@@ -309,6 +294,18 @@ function applyZoom(){
 function zoomIn(){ zoom=Math.min(200,zoom+25); applyZoom(); }
 function zoomOut(){ zoom=Math.max(50,zoom-25); applyZoom(); }
 function rotate(){ angle=(angle+90)%360; applyZoom(); }
+
+/* ---------- result and quality ---------- */
+// the green box exists only when there is a link to show
+function showResult(rows=[]){ $('result').replaceChildren(...rows); $('resultBox').hidden=!rows.length; }
+let quality=['original','1080p','720p'].includes(store.get('qaisyQuality'))?store.get('qaisyQuality'):'original';
+function renderQuality(){
+  document.querySelectorAll('[data-quality]').forEach(row=>row.replaceChildren(...['original','1080p','720p'].map(q=>{
+    const b=el('button',q==='original'?t().qOriginal:q); b.type='button'; b.setAttribute('aria-pressed',q===quality);
+    b.onclick=()=>{ quality=q; store.set('qaisyQuality',q); currentUrls=null; renderQuality(); };
+    return b;
+  })));
+}
 
 /* ---------- header actions ---------- */
 function needFile(){ if(!current){ say(()=>t().selectFile); closePanels(); } return !!current; }
@@ -383,7 +380,7 @@ function doExport(){
 }
 function clearFile(){
   closeViewer(); current=null; currentUrls=null;
-  $('result').replaceChildren(); $('fileName').textContent=t().noFile; $('fileName').dataset.i18n='noFile';
+  showResult(); $('qualityBox').hidden=false; $('fileName').textContent=t().noFile; $('fileName').dataset.i18n='noFile';
 }
 // removes the file from the screen only; nothing is deleted on the server
 function doDelete(){ if(needFile() && confirm(t().confirmDelete)){ closePanels(); clearFile(); say(()=>t().removed); } }

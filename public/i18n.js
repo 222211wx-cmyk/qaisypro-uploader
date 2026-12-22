@@ -1,6 +1,8 @@
 // Every language has the same keys. Add a new text here in all 14.
 window.I18N = {
   en: {
+    qOriginal: 'Original',
+    qFailed: "Quality change failed, the original was published.",
     upFound: "Unfinished upload found - {name} {p}% - Resume?",
     upResumeBtn: "Resume",
     upPause: "Pause ⏸️",
@@ -89,6 +91,8 @@ window.I18N = {
     kFile: "File",
   },
   darija: {
+    qOriginal: 'الأصلية',
+    qFailed: "ما قدرناش نبدلو الجودة، تنشر الملف الأصلي.",
     upFound: "وجدنا رفع غير مكتمل - {name} {p}% - استئناف؟",
     upResumeBtn: "استئناف - Resume",
     upPause: "إيقاف مؤقت ⏸️",
@@ -177,6 +181,8 @@ window.I18N = {
     kFile: "ملف",
   },
   ar: {
+    qOriginal: 'الأصلية',
+    qFailed: "تعذر تغيير الجودة، فنُشر الملف الأصلي.",
     upFound: "وجدنا رفع غير مكتمل - {name} {p}% - استئناف؟",
     upResumeBtn: "استئناف - Resume",
     upPause: "إيقاف مؤقت ⏸️",
@@ -265,6 +271,8 @@ window.I18N = {
     kFile: "ملف",
   },
   fr: {
+    qOriginal: 'Originale',
+    qFailed: "Échec du changement de qualité, l'original a été publié.",
     upFound: "Envoi inachevé trouvé - {name} {p}% - Reprendre ?",
     upResumeBtn: "Reprendre",
     upPause: "Pause ⏸️",
@@ -353,6 +361,8 @@ window.I18N = {
     kFile: "Fichier",
   },
   es: {
+    qOriginal: 'Original',
+    qFailed: "No se pudo cambiar la calidad; se publicó el original.",
     upFound: "Subida incompleta - {name} {p}% - ¿Reanudar?",
     upResumeBtn: "Reanudar",
     upPause: "Pausa ⏸️",
@@ -441,6 +451,8 @@ window.I18N = {
     kFile: "Archivo",
   },
   pt: {
+    qOriginal: 'Original',
+    qFailed: "Falha ao mudar a qualidade; o original foi publicado.",
     upFound: "Envio incompleto - {name} {p}% - Retomar?",
     upResumeBtn: "Retomar",
     upPause: "Pausar ⏸️",
@@ -529,6 +541,8 @@ window.I18N = {
     kFile: "Arquivo",
   },
   de: {
+    qOriginal: 'Original',
+    qFailed: "Qualitätsänderung fehlgeschlagen, das Original wurde veröffentlicht.",
     upFound: "Unvollständiger Upload - {name} {p}% - Fortsetzen?",
     upResumeBtn: "Fortsetzen",
     upPause: "Pause ⏸️",
@@ -617,6 +631,8 @@ window.I18N = {
     kFile: "Datei",
   },
   it: {
+    qOriginal: 'Originale',
+    qFailed: "Cambio qualità non riuscito, è stato pubblicato l'originale.",
     upFound: "Caricamento incompleto - {name} {p}% - Riprendere?",
     upResumeBtn: "Riprendi",
     upPause: "Pausa ⏸️",
@@ -705,6 +721,8 @@ window.I18N = {
     kFile: "File",
   },
   tr: {
+    qOriginal: 'Orijinal',
+    qFailed: "Kalite değiştirilemedi, orijinal yayınlandı.",
     upFound: "Yarım kalan yükleme - {name} %{p} - Devam edilsin mi?",
     upResumeBtn: "Devam et",
     upPause: "Duraklat ⏸️",
@@ -793,6 +811,8 @@ window.I18N = {
     kFile: "Dosya",
   },
   hi: {
+    qOriginal: 'मूल',
+    qFailed: "गुणवत्ता नहीं बदली जा सकी, मूल फ़ाइल प्रकाशित हुई।",
     upFound: "अधूरा अपलोड मिला - {name} {p}% - फिर शुरू करें?",
     upResumeBtn: "फिर शुरू करें",
     upPause: "रोकें ⏸️",
@@ -881,6 +901,8 @@ window.I18N = {
     kFile: "फ़ाइल",
   },
   zh: {
+    qOriginal: '原画',
+    qFailed: "画质转换失败，已发布原文件。",
     upFound: "发现未完成的上传 - {name} {p}% - 继续吗？",
     upResumeBtn: "继续",
     upPause: "暂停 ⏸️",
@@ -969,6 +991,8 @@ window.I18N = {
     kFile: "文件",
   },
   ja: {
+    qOriginal: 'オリジナル',
+    qFailed: "画質の変換に失敗したため、元のファイルを公開しました。",
     upFound: "未完了のアップロード - {name} {p}% - 再開しますか？",
     upResumeBtn: "再開",
     upPause: "一時停止 ⏸️",
@@ -1057,6 +1081,8 @@ window.I18N = {
     kFile: "ファイル",
   },
   ko: {
+    qOriginal: '원본',
+    qFailed: "화질 변환에 실패하여 원본을 게시했습니다.",
     upFound: "완료되지 않은 업로드 - {name} {p}% - 이어서 할까요?",
     upResumeBtn: "이어서 하기",
     upPause: "일시정지 ⏸️",
@@ -1145,6 +1171,8 @@ window.I18N = {
     kFile: "파일",
   },
   ru: {
+    qOriginal: 'Оригинал',
+    qFailed: "Не удалось изменить качество, опубликован оригинал.",
     upFound: "Найдена незавершённая загрузка - {name} {p}% - Продолжить?",
     upResumeBtn: "Продолжить",
     upPause: "Пауза ⏸️",
