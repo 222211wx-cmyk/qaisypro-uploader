@@ -5,100 +5,166 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>QaisyPro - TITAN - Arena-Clips</title>
 <style>
-  body{background:#000;color:#fff;font-family:sans-serif;text-align:center;padding:20px;margin:0}
-  .top{display:flex;justify-content:space-between;align-items:center;max-width:500px;margin:0 auto}
-  .icon-btn{background:#222;color:#fff;border:0;width:44px;height:44px;border-radius:50%;font-size:20px;cursor:pointer}
-  .lang-btn{background:#D4AF37;color:#000;border:0;width:44px;height:44px;border-radius:50%;font-size:20px;cursor:pointer;font-weight:bold}
-  .lang-menu{display:none;max-width:500px;margin:10px auto;background:#111;border:1px solid #222;border-radius:12px;overflow:hidden;text-align:right}
-  .lang-menu.open{display:block}
-  .lang-item{padding:12px 16px;cursor:pointer;border-bottom:1px solid #222}
-  .lang-item.active{background:#D4AF37;color:#000;font-weight:bold}
-  .drawer{display:none;position:fixed;top:0;left:0;width:280px;height:100%;background:#111;border-right:1px solid #222;padding:20px;z-index:1000;text-align:left;overflow:auto}
-  .drawer.open{display:block}
-  .drawer-item{padding:12px 0;border-bottom:1px solid #222;cursor:pointer}
-  .box{background:#111;padding:15px;border-radius:12px;border:1px solid #222;max-width:500px;margin:15px auto}
-  button.upload{background:#D4AF37;color:#000;border:0;padding:12px 18px;border-radius:8px;font-weight:bold;cursor:pointer;width:100%;margin-top:8px;font-size:16px}
-  button.choose{background:#fff;color:#000;border:0;padding:12px 18px;border-radius:8px;font-weight:bold;cursor:pointer;width:100%;margin-top:8px;font-size:16px}
+  *{box-sizing:border-box}
+  body{background:#000;color:#fff;font-family:sans-serif;text-align:center;margin:0}
+  button{font-family:inherit;cursor:pointer}
   button:disabled{opacity:.5}
-  video{width:100%;border-radius:10px;margin-top:10px;display:none}
-  .bar{width:100%;height:10px;background:#222;border-radius:5px;overflow:hidden}
+  #appHeader{position:sticky;top:0;z-index:1000;background:#000;border-bottom:2px solid #D4AF37;padding:8px 10px}
+  .hdr-top{display:flex;justify-content:space-between;align-items:center;gap:8px;max-width:900px;margin:0 auto}
+  .hdr-top h1{margin:0;font-size:16px;color:#D4AF37;text-align:start}
+  .round{background:#D4AF37;color:#000;border:0;width:40px;height:40px;border-radius:50%;font-size:19px;flex:none}
+  .hdr-nav{display:grid;grid-template-columns:repeat(4,1fr);gap:5px;max-width:900px;margin:8px auto}
+  .hdr-nav button{background:#222;color:#fff;border:1px solid #333;border-radius:8px;padding:7px 2px;font-size:12px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .hdr-nav button.rec{background:#c00}
+  @media(min-width:700px){.hdr-nav{grid-template-columns:repeat(8,1fr)}}
+  .loader{display:flex;gap:6px;max-width:900px;margin:0 auto}
+  button.choose{background:#fff;color:#000;border:0;padding:8px 12px;border-radius:8px;font-weight:bold;flex:none}
+  #dropZone{flex:1;min-width:0;border:2px dashed #D4AF37;border-radius:8px;padding:5px 8px;cursor:pointer;font-size:13px}
+  #dropZone.over{background:#332b0d}
+  #fileName{color:#D4AF37;font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .bar{width:100%;height:6px;background:#222;border-radius:5px;overflow:hidden}
   .fill{height:100%;background:#D4AF37;width:0%;transition:width .2s}
-  .link{word-break:break-all;color:#D4AF37;font-size:13px}
-  .link a{color:#D4AF37}
-  .how{background:#0a0a0a;border:1px dashed #D4AF37;border-radius:10px;padding:12px;margin-top:15px;text-align:left}
+  .hdr-status{max-width:900px;margin:6px auto 0}
+  #status{font-size:12px;margin:4px 0 0;min-height:15px;overflow-wrap:anywhere}
+  @media(max-height:500px){#appHeader{padding:4px 8px}.hdr-nav{grid-template-columns:repeat(8,1fr);margin:4px auto}.round{width:32px;height:32px;font-size:15px}.hdr-status .bar{height:3px}}
+
+  .panel{display:none;position:fixed;top:var(--hh,220px);bottom:0;inset-inline-start:0;width:min(300px,85vw);background:#111;border-inline-end:1px solid #D4AF37;padding:16px;z-index:900;text-align:start;overflow:auto}
+  .panel.open{display:block}
+  .drawer-item{display:block;width:100%;background:none;color:#fff;border:0;border-bottom:1px solid #222;padding:11px 0;text-align:start;font-size:15px}
+  .drawer-item.danger{color:#ff5555}
+  .wide{display:block;width:100%;margin-top:12px;padding:10px;border-radius:8px;border:0}
+  .panel select{width:100%;padding:10px;border-radius:8px;background:#000;color:#fff}
+  .lang-item{display:block;width:100%;background:#1a1a1a;color:#fff;border:0;border-bottom:1px solid #222;padding:10px 14px;text-align:start;font-size:15px}
+  .lang-item.active{background:#D4AF37;color:#000;font-weight:bold}
+
+  main{padding:0 12px 20px}
+  .box{background:#111;padding:15px;border-radius:12px;border:1px solid #222;max-width:500px;margin:15px auto}
+  button.upload{background:#D4AF37;color:#000;border:0;padding:12px 18px;border-radius:8px;font-weight:bold;width:100%;margin-top:8px;font-size:16px}
+  .links p{word-break:break-all;font-size:13px}
+  .links a,#viewerStage a{color:#D4AF37}
+  .links button{margin:4px;padding:6px 10px;border-radius:8px;border:0}
+  .how{background:#0a0a0a;border:1px dashed #D4AF37;border-radius:10px;padding:12px;margin-top:15px;text-align:start}
+
+  /* viewer: a small box inside the page, never full screen, never over the header */
+  #viewer{display:none;max-width:500px;margin:12px auto 0;background:#111;border:2px solid #D4AF37;border-radius:14px;padding:10px;scroll-margin-top:var(--hh,220px)}
+  #viewer.open{display:block}
+  .v-head,.v-tools,.v-actions{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+  .v-head{justify-content:space-between}
+  .v-head button{background:#D4AF37;color:#000;border:0;padding:8px 14px;border-radius:8px;font-weight:bold}
+  .v-head button.x{background:#c00;color:#fff}
+  .v-tools{justify-content:center;margin-top:8px}
+  .v-tools button,.v-actions button{background:#222;color:#fff;border:0;padding:8px 10px;border-radius:8px}
+  .v-actions{margin-top:8px}
+  .v-actions button{flex:1 1 30%}
+  #viewerStage{margin-top:8px;max-height:36vh;overflow:auto;background:#000;border-radius:10px}
+  #viewerStage video,#viewerStage img{display:block;margin:0 auto;max-width:100%;max-height:36vh}
+  #viewerStage audio{width:100%}
+  #viewerStage pre{text-align:start;white-space:pre-wrap;overflow-wrap:anywhere;padding:8px;margin:0;font-size:12px}
+  #viewerInfo{font-size:12px;opacity:.8;margin:8px 0 0;overflow-wrap:anywhere}
 </style>
 </head>
 <body>
-<div class="top">
-  <button class="icon-btn" onclick="toggleMenu()">☰</button>
-  <h1 style="margin:0;font-size:22px">QaisyPro</h1>
-  <div style="display:flex;gap:8px">
-    <button class="lang-btn" onclick="toggleLang()">🌐</button>
-    <button class="lang-btn" onclick="toggleSettings()">⚙️</button>
+<header id="appHeader">
+  <div class="hdr-top">
+    <h1 dir="ltr" data-i18n="subtitle">QaisyPro - TITAN - CROSS TEAM ONE</h1>
+    <div style="display:flex;gap:6px">
+      <button class="round" id="langBtn" onclick="togglePanel('langMenu')" aria-label="Languages">🌐</button>
+      <button class="round" id="settingsBtn" onclick="togglePanel('settingsPanel')" aria-label="Settings">⚙️</button>
+    </div>
   </div>
-</div>
-<div id="langMenu" class="lang-menu"></div>
-<div id="sideMenu" class="drawer">
+  <nav class="hdr-nav">
+    <button onclick="togglePanel('sideMenu')">☰ <span data-i18n="menuTitle">Menu</span></button>
+    <button onclick="doTools()">🛠️ <span data-i18n="menuTools">Tools</span></button>
+    <button onclick="doPublish()">📢 <span data-i18n="menuPublish">Publish</span></button>
+    <button onclick="doShare()">🔗 <span data-i18n="menuShare">Share</span></button>
+    <button class="recBtn" onclick="doRecord()">🎙️ <span data-i18n="menuRecord">Record</span></button>
+    <button onclick="doDownload()">⬇️ <span data-i18n="menuDownload">Download</span></button>
+    <button onclick="openProject()">📁 <span data-i18n="projectShort">Project</span></button>
+    <button onclick="doExport()">📤 <span data-i18n="menuExport">Export</span></button>
+  </nav>
+  <div class="loader">
+    <button class="choose" onclick="pickFile()" data-i18n="chooseFile">Choose File</button>
+    <div id="dropZone" ondblclick="pickFile()">
+      <b>📂 <span data-i18n="importTitle">Import Here</span> - Drag &amp; Drop</b>
+      <div id="fileName" data-i18n="noFile">No file chosen</div>
+    </div>
+    <input type="file" id="fileInput" hidden>
+  </div>
+  <div class="hdr-status">
+    <div class="bar"><div id="arenaBar" class="fill"></div></div>
+    <p id="status" role="status"></p>
+  </div>
+</header>
+
+<div id="langMenu" class="panel"></div>
+<div id="sideMenu" class="panel">
   <b data-i18n="menuTitle">Menu</b>
-  <div class="drawer-item" onclick="doTools()">🛠️ <span data-i18n="menuTools">Tools</span></div>
-  <div class="drawer-item" onclick="doPublish()">📢 <span data-i18n="menuPublish">Publish</span></div>
-  <div class="drawer-item" onclick="doShare()">🔗 <span data-i18n="menuShare">Share</span></div>
-  <div class="drawer-item" onclick="doRecord()">🎙️ <span data-i18n="menuRecord">Record</span></div>
-  <div class="drawer-item" onclick="doDownload()">⬇️ <span data-i18n="menuDownload">Download</span></div>
-  <div class="drawer-item" onclick="openProject()">📁 <span data-i18n="menuProject">Project</span></div>
-  <div class="drawer-item" onclick="doExport()">📤 <span data-i18n="menuExport">Export</span></div>
-  <div class="drawer-item" onclick="doDelete()" style="color:#ff5555">🗑️ <span data-i18n="deleteBtn">Delete</span></div>
-  <button onclick="toggleMenu()" style="margin-top:15px;width:100%;padding:10px;border-radius:8px" data-i18n="closeBtn">Close</button>
+  <button class="drawer-item" onclick="doTools()">🛠️ <span data-i18n="menuTools">Tools</span></button>
+  <button class="drawer-item" onclick="doPublish()">📢 <span data-i18n="menuPublish">Publish</span></button>
+  <button class="drawer-item" onclick="doShare()">🔗 <span data-i18n="menuShare">Share</span></button>
+  <button class="drawer-item recBtn" onclick="doRecord()">🎙️ <span data-i18n="menuRecord">Record</span></button>
+  <button class="drawer-item" onclick="doDownload()">⬇️ <span data-i18n="menuDownload">Download</span></button>
+  <button class="drawer-item" onclick="openProject()">📁 <span data-i18n="menuProject">Project - New / My Projects</span></button>
+  <button class="drawer-item" onclick="doExport()">📤 <span data-i18n="menuExport">Export</span></button>
+  <button class="drawer-item danger" onclick="doDelete()" data-i18n="deleteBtn">🗑️ Delete</button>
+  <button class="wide" onclick="closePanels()" data-i18n="closeBtn">Close</button>
 </div>
-<div id="settingsPanel" class="drawer">
+<div id="settingsPanel" class="panel">
   <b data-i18n="settingsTitle">Settings</b>
-  <p style="font-size:13px;opacity:0.8" data-i18n="settingsLangTitle">Language</p>
+  <p style="font-size:13px;opacity:.8" data-i18n="settingsLangTitle">Language</p>
   <div id="settingsLang"></div>
-  <p style="font-size:13px;opacity:0.8;margin-top:15px" data-i18n="settingsQuality">Quality</p>
-  <select style="width:100%;padding:10px;border-radius:8px;background:#000;color:#fff"><option>HD - 1080p</option><option>4K</option><option>Low - 720p</option></select>
-  <p style="font-size:13px;opacity:0.8;margin-top:15px" data-i18n="settingsStorage">Storage</p>
-  <select style="width:100%;padding:10px;border-radius:8px;background:#000;color:#fff"><option>R2 - Cloud</option><option>Local</option></select>
-  <button onclick="toggleSettings()" style="margin-top:15px;width:100%;padding:10px;border-radius:8px" data-i18n="closeBtn">Close</button>
+  <p style="font-size:13px;opacity:.8" data-i18n="settingsQuality">Quality</p>
+  <select><option>HD - 1080p</option><option>4K</option><option>Low - 720p</option></select>
+  <p style="font-size:13px;opacity:.8" data-i18n="settingsStorage">Storage</p>
+  <select><option>R2 - Cloud</option><option>Local</option></select>
+  <button class="wide" onclick="closePanels()" data-i18n="closeBtn">Close</button>
 </div>
-<p data-i18n="subtitle">QaisyPro - TITAN - CROSS TEAM ONE</p>
-<div class="box">
-  <h3>⚡ Arena-Clips - GDNA-ARENA</h3>
-  <p data-i18n="tagline">Take / Paste / Share - Powered by TITAN</p>
-  <div class="bar"><div id="arenaBar" class="fill"></div></div>
-  <p id="arenaStatus" data-i18n="ready">Ready...</p>
-  <p id="arenaPercent">0%</p>
-  <div id="dropZone" ondblclick="document.getElementById('fileInput').click()" style="border:2px dashed #D4AF37;border-radius:12px;padding:25px 15px;cursor:pointer">
-    <div style="font-size:40px">📂</div>
-    <b data-i18n="importTitle">Import Here</b>
-    <p style="font-size:13px;opacity:0.8" data-i18n="importNote">2 Clicks with PC to choose file - Or Drag & Drop here</p>
-    <p id="fileName" style="font-size:13px;color:#D4AF37" data-i18n="noFile">No file chosen</p>
+<div id="projectPanel" class="panel">
+  <b data-i18n="menuProject">Project - New / My Projects</b>
+  <button class="wide" onclick="newProject()" data-i18n="newProject">New project</button>
+  <div id="projectList" class="links"></div>
+  <button class="wide" onclick="closePanels()" data-i18n="closeBtn">Close</button>
+</div>
+
+<main>
+  <section id="viewer">
+    <div class="v-head">
+      <button onclick="closeViewer()">⬅️ <span data-i18n="back">Back</span></button>
+      <button class="x" onclick="closeViewer()">✕ <span data-i18n="closeBtn">Close</span></button>
+    </div>
+    <div class="v-tools" id="viewerTools">
+      <button onclick="zoomOut()">➖</button><span id="viewerZoom">100%</span><button onclick="zoomIn()">➕</button><button onclick="rotate()">🔄</button>
+    </div>
+    <div id="viewerStage"></div>
+    <p id="viewerInfo"></p>
+    <div class="v-actions">
+      <button onclick="doPublish()" data-i18n="publishBtn">📢 Publish</button>
+      <button onclick="doShare()" data-i18n="shareBtn">🔗 Share</button>
+      <button class="recBtn" onclick="doRecord()" data-i18n="recordBtn">🎙️ Record</button>
+      <button onclick="doTools()" data-i18n="toolsBtn">🛠️ Tools</button>
+      <button onclick="doDownload()" data-i18n="downloadBtn2">⬇️ Download</button>
+      <button onclick="doDelete()" data-i18n="deleteBtn">🗑️ Delete</button>
+    </div>
+  </section>
+
+  <div class="box">
+    <h3>⚡ Arena-Clips - GDNA-ARENA</h3>
+    <p data-i18n="tagline">Take / Paste / Share - Powered by TITAN</p>
+    <p id="arenaStatus" data-i18n="ready">Ready...</p>
+    <p id="arenaPercent">0%</p>
+    <p style="font-size:13px;opacity:.8" data-i18n="importNote">2 Clicks with PC to choose file - Or Drag &amp; Drop here</p>
+    <button class="upload" id="uploadBtn" onclick="upload()" data-i18n="uploadBtn">Upload - QAISYPRO</button>
+    <div id="result" class="links"></div>
+    <div class="how">
+      <b data-i18n="howTitle">How to use - 3 steps</b>
+      <p style="margin:8px 0;font-size:14px;line-height:1.6"><span data-i18n="step1">1. Choose File</span><br><span data-i18n="step2">2. Click Upload</span><br><span data-i18n="step3">3. Copy Link</span></p>
+      <p style="font-size:13px;opacity:.8" data-i18n="howNote">What you get? A link.</p>
+    </div>
   </div>
-  <input type="file" id="fileInput" accept="video/*,image/*,.zip" hidden>
-  <button class="choose" onclick="document.getElementById('fileInput').click()" data-i18n="chooseFile">Choose File</button>
-  <button class="upload" id="uploadBtn" onclick="upload()" data-i18n="uploadBtn">Upload - QAISYPRO</button>
-  <div class="how">
-    <b data-i18n="howTitle">How to use - 3 steps</b>
-    <p style="margin:8px 0;font-size:14px;line-height:1.6"><span data-i18n="step1">1. Choose File</span><br><span data-i18n="step2">2. Click Upload</span><br><span data-i18n="step3">3. Copy Link</span></p>
-    <p style="font-size:13px;opacity:0.8" data-i18n="howNote">What you get? A link.</p>
-  </div>
-  <p id="status"></p>
-  <div id="result"></div>
-  <video id="preview" controls playsinline></video>
-</div>
-<div id="viewer" style="display:none;position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);width:90%;max-width:420px;background:#111;border:2px solid #D4AF37;border-radius:16px;padding:12px;z-index:999">
-  <div style="display:flex;justify-content:space-between;align-items:center"><b data-i18n="previewTitle">Preview</b><div><button onclick="zoomOut()" style="background:#fff;color:#000;border:0;width:32px;height:32px;border-radius:50%;font-weight:bold;cursor:pointer">-</button><button onclick="zoomIn()" style="background:#fff;color:#000;border:0;width:32px;height:32px;border-radius:50%;font-weight:bold;cursor:pointer">+</button><button onclick="closeViewer()" style="background:#f00;color:#fff;border:0;width:32px;height:32px;border-radius:50%;font-weight:bold;cursor:pointer">X</button></div></div>
-  <div id="viewerBox" style="margin-top:10px;overflow:hidden;border-radius:10px;background:#000"><video id="viewerVideo" controls playsinline style="width:100%;display:none"></video><img id="viewerImg" style="width:100%;display:none" /><p id="viewerFile" style="padding:10px;font-size:13px;opacity:0.8">File</p></div>
-  <p id="viewerZoom" style="font-size:12px;opacity:0.7">Zoom: 100%</p>
-  <button onclick="doPublish()" style="background:#D4AF37;color:#000;border:0;padding:10px;border-radius:8px;font-weight:bold;width:100%;margin-top:5px" data-i18n="publishBtn">Publish</button>
-  <button onclick="doShare()" style="background:#fff;color:#000;border:0;padding:10px;border-radius:8px;font-weight:bold;width:100%;margin-top:5px" data-i18n="shareBtn">Share</button>
-  <button onclick="doRecord()" style="background:#222;color:#fff;border:0;padding:10px;border-radius:8px;font-weight:bold;width:100%;margin-top:5px" data-i18n="recordBtn">Record</button>
-  <button onclick="doTools()" style="background:#222;color:#fff;border:0;padding:10px;border-radius:8px;font-weight:bold;width:100%;margin-top:5px" data-i18n="toolsBtn">Tools</button>
-  <button onclick="doDownload()" style="background:#222;color:#fff;border:0;padding:10px;border-radius:8px;font-weight:bold;width:100%;margin-top:5px" data-i18n="downloadBtn2">Download</button>
-  <button onclick="doDelete()" style="background:#f00;color:#fff;border:0;padding:10px;border-radius:8px;font-weight:bold;width:100%;margin-top:5px" data-i18n="deleteBtn">Delete</button>
-</div>
-<div id="viewerBg" onclick="closeViewer()" style="display:none;position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,0.7);z-index:998"></div>
+</main>
+
 <script>
-const LANGS=[{code:'fr',label:'Français'},{code:'ar',label:'العربية'},{code:'darija',label:'الدارجة المغربية'},{code:'en',label:'English'},{code:'es',label:'Español'},{code:'de',label:'Deutsch'},{code:'it',label:'Italiano'},{code:'pt',label:'Português'},{code:'tr',label:'Türkçe'},{code:'hi',label:'हिन्दी'},{code:'zh',label:'中文'},{code:'ja',label:'日本語'},{code:'ko',label:'한국어'},{code:'ru',label:'Русский'}];
+const LANGS=[['darija','الدارجة المغربية'],['ar','العربية'],['en','English'],['fr','Français'],['es','Español'],['pt','Português'],['de','Deutsch'],['it','Italiano'],['tr','Türkçe'],['hi','हिन्दी'],['zh','中文'],['ru','Русский'],['nl','Nederlands'],['ja','日本語']];
 const T={
 en:{subtitle:'QaisyPro - TITAN - CROSS TEAM ONE',tagline:'Take / Paste / Share - Powered by TITAN',ready:'Ready...',uploading:'Uploading...',processing:'Processing...',done:'Done - Ready ✅ Mode: ',selectFile:'Select a file',sending:'Sending to TITAN... ',uploaded:'Uploaded: ',copy:'Copy Link',copied:'Link copied',error:'Error',errorPrefix:'Error: ',serverError:'Server error - Check Railway',uploadBtn:'Upload - QAISYPRO',chooseFile:'Choose File',noFile:'No file chosen',responseError:'Response error: ',howTitle:'How to use - 3 steps',step1:'1. Choose File - Video / Image / ZIP',step2:'2. Click Upload - Goes to TITAN server',step3:'3. Copy Link - Share or use in project',howNote:'What you get? A link. Share on WhatsApp, or paste in CapCut / Premiere / Arena-Clips.',open:'Open Link',download:'Download',afterNote:'This link is your project file.',previewTitle:'Preview',publishBtn:'📢 Publish',shareBtn:'🔗 Share',recordBtn:'🎙️ Record',toolsBtn:'🛠️ Generic Tools',downloadBtn2:'⬇️ Download',deleteBtn:'🗑️ Delete',menuTitle:'Menu',menuTools:'Tools',menuPublish:'Publish',menuShare:'Share',menuRecord:'Record',menuDownload:'Download',menuProject:'Project - New / My Projects',menuExport:'Export',closeBtn:'Close',settingsTitle:'Settings',settingsLangTitle:'Language',settingsQuality:'Quality',settingsStorage:'Storage',importTitle:'Import Here',importNote:'2 Clicks with PC to choose file - Or Drag & Drop here'},
 fr:{subtitle:'QaisyPro - TITAN - CROSS TEAM ONE',tagline:'Prendre / Coller / Partager - Propulsé par TITAN',ready:'Prêt...',uploading:'Téléversement...',processing:'Traitement...',done:'Terminé ✅ Mode: ',selectFile:'Sélectionnez un fichier',sending:'Envoi vers TITAN... ',uploaded:'Téléversé: ',copy:'Copier le lien',copied:'Lien copié',error:'Erreur',errorPrefix:'Erreur: ',serverError:'Erreur serveur - Vérifiez Railway',uploadBtn:'Téléverser - QAISYPRO',chooseFile:'Choisir un fichier',noFile:'Aucun fichier choisi',responseError:'Erreur de réponse: ',howTitle:'Comment utiliser - 3 étapes',step1:'1. Choisir un fichier - Vidéo / Image / ZIP',step2:'2. Cliquez sur Téléverser - Va sur TITAN',step3:'3. Copier le lien - Partagez ou utilisez dans projet',howNote:'Vous obtenez un lien. Partagez sur WhatsApp ou collez dans CapCut / Premiere.',open:'Ouvrir le lien',download:'Télécharger',afterNote:'Ce lien est votre fichier projet.',previewTitle:'Aperçu',publishBtn:'📢 Publier',shareBtn:'🔗 Partager',recordBtn:'🎙️ Enregistrer',toolsBtn:'🛠️ Outils Génériques',downloadBtn2:'⬇️ Télécharger',deleteBtn:'🗑️ Supprimer',menuTitle:'Menu',menuTools:'Outils',menuPublish:'Publier',menuShare:'Partager',menuRecord:'Enregistrer',menuDownload:'Télécharger',menuProject:'Projet - Nouveau / Mes Projets',menuExport:'Exporter',closeBtn:'Fermer',settingsTitle:'Paramètres',settingsLangTitle:'Langue',settingsQuality:'Qualité',settingsStorage:'Stockage',importTitle:'Importer ici',importNote:'2 clics avec PC pour choisir un fichier - Ou glisser-déposer ici'},
@@ -110,250 +176,230 @@ it:{subtitle:'QaisyPro - TITAN - CROSS TEAM ONE',tagline:'Prendi / Incolla / Con
 pt:{subtitle:'QaisyPro - TITAN - CROSS TEAM ONE',tagline:'Pegar / Colar / Compartilhar - Powered by TITAN',ready:'Pronto...',uploading:'Enviando...',processing:'Processando...',done:'Pronto ✅ Modo: ',selectFile:'Selecione um arquivo',sending:'Enviando para TITAN... ',uploaded:'Enviado: ',copy:'Copiar link',copied:'Link copiado',error:'Erro',errorPrefix:'Erro: ',serverError:'Erro no servidor - Verifique Railway',uploadBtn:'Enviar - QAISYPRO',chooseFile:'Escolher arquivo',noFile:'Nenhum arquivo escolhido',responseError:'Erro de resposta: ',howTitle:'Como usar - 3 passos',step1:'1. Escolher arquivo - Vídeo / Imagem / ZIP',step2:'2. Clique em Enviar - Vai para TITAN',step3:'3. Copiar link - Compartilhe ou use no projeto',howNote:'O que você ganha? Um link. Compartilhe no WhatsApp ou cole no CapCut.',open:'Abrir link',download:'Baixar',afterNote:'Este link é seu arquivo de projeto.',previewTitle:'Prévia',publishBtn:'📢 Publicar',shareBtn:'🔗 Compartilhar',recordBtn:'🎙️ Gravar',toolsBtn:'🛠️ Ferramentas Genéricas',downloadBtn2:'⬇️ Baixar',deleteBtn:'🗑️ Excluir',menuTitle:'Menu',menuTools:'Ferramentas',menuPublish:'Publicar',menuShare:'Compartilhar',menuRecord:'Gravar',menuDownload:'Baixar',menuProject:'Projeto - Novo / Meus Projetos',menuExport:'Exportar',closeBtn:'Fechar',settingsTitle:'Configurações',settingsLangTitle:'Idioma',settingsQuality:'Qualidade',settingsStorage:'Armazenamento',importTitle:'Importar aqui',importNote:'2 cliques com PC para escolher arquivo - Ou arraste e solte aqui'},
 tr:{subtitle:'QaisyPro - TITAN - CROSS TEAM ONE',tagline:'Al / Yapıştır / Paylaş - TITAN ile çalışıyor',ready:'Hazır...',uploading:'Yükleniyor...',processing:'İşleniyor...',done:'Bitti ✅ Mod: ',selectFile:'Dosya seç',sending:'TITAN\'a gönderiliyor... ',uploaded:'Yüklendi: ',copy:'Bağlantıyı kopyala',copied:'Bağlantı kopyalandı',error:'Hata',errorPrefix:'Hata: ',serverError:'Sunucu hatası - Railway\'i kontrol et',uploadBtn:'Yükle - QAISYPRO',chooseFile:'Dosya Seç',noFile:'Dosya seçilmedi',responseError:'Yanıt hatası: ',howTitle:'Nasıl kullanılır - 3 adım',step1:'1. Dosya Seç - Video / Resim / ZIP',step2:'2. Yükle\'ye tıkla - TITAN sunucusuna gider',step3:'3. Bağlantıyı kopyala - Paylaş veya projende kullan',howNote:'Ne alıyorsun? Bir bağlantı. WhatsApp\'ta paylaş veya CapCut\'a yapıştır.',open:'Bağlantıyı aç',download:'İndir',afterNote:'Bu bağlantı proje dosyan.',previewTitle:'Önizleme',publishBtn:'📢 Yayınla',shareBtn:'🔗 Paylaş',recordBtn:'🎙️ Kaydet',toolsBtn:'🛠️ Genel Araçlar',downloadBtn2:'⬇️ İndir',deleteBtn:'🗑️ Sil',menuTitle:'Menü',menuTools:'Araçlar',menuPublish:'Yayınla',menuShare:'Paylaş',menuRecord:'Kaydet',menuDownload:'İndir',menuProject:'Proje - Yeni / Projelerim',menuExport:'Dışa Aktar',closeBtn:'Kapat',settingsTitle:'Ayarlar',settingsLangTitle:'Dil',settingsQuality:'Kalite',settingsStorage:'Depolama',importTitle:'Buraya İçe Aktar',importNote:'Dosya seçmek için PC ile 2 tık - Veya sürükle bırak'},
 };
-let currentLang = localStorage.getItem('qaisypro-lang') || 'en';
-function getT(){ return T[currentLang] || T.en; }
+// languages that had no translation yet
+const NEW_KEYS=['tagline','ready','uploading','processing','done','selectFile','sending','uploaded','copy','copied','error','errorPrefix','serverError','uploadBtn','chooseFile','noFile','howTitle','step1','step2','step3','howNote','publishBtn','shareBtn','recordBtn','toolsBtn','downloadBtn2','deleteBtn','menuTitle','menuTools','menuPublish','menuShare','menuRecord','menuDownload','menuProject','menuExport','closeBtn','settingsTitle','settingsLangTitle','settingsQuality','settingsStorage','importTitle','importNote'];
+const add=(code,v)=>{ T[code]=Object.fromEntries(NEW_KEYS.map((k,i)=>[k,v[i]])); T[code].subtitle=T.en.subtitle; };
+add('hi',['लें / चिपकाएँ / साझा करें - TITAN द्वारा','तैयार...','अपलोड हो रहा है...','प्रोसेस हो रहा है...','पूरा ✅ ','एक फ़ाइल चुनें','TITAN को भेजा जा रहा है... ','अपलोड हुआ: ','लिंक कॉपी करें','लिंक कॉपी हो गया','त्रुटि','त्रुटि: ','सर्वर त्रुटि','अपलोड - QAISYPRO','फ़ाइल चुनें','कोई फ़ाइल नहीं चुनी','उपयोग कैसे करें - 3 चरण','1. फ़ाइल चुनें','2. अपलोड दबाएँ','3. लिंक कॉपी करें','आपको एक लिंक मिलता है।','📢 प्रकाशित करें','🔗 साझा करें','🎙️ रिकॉर्ड','🛠️ टूल','⬇️ डाउनलोड','🗑️ हटाएँ','मेनू','टूल','प्रकाशित करें','साझा करें','रिकॉर्ड','डाउनलोड','प्रोजेक्ट - नया / मेरे प्रोजेक्ट','निर्यात','बंद करें','सेटिंग्स','भाषा','गुणवत्ता','स्टोरेज','यहाँ आयात करें','पीसी पर दो क्लिक से फ़ाइल चुनें - या यहाँ खींचकर छोड़ें']);
+add('zh',['拍摄 / 粘贴 / 分享 - 由 TITAN 驱动','就绪...','上传中...','处理中...','完成 ✅ ','请选择文件','正在发送到 TITAN... ','已上传：','复制链接','链接已复制','错误','错误：','服务器错误','上传 - QAISYPRO','选择文件','未选择文件','使用方法 - 3 步','1. 选择文件','2. 点击上传','3. 复制链接','您将获得一个链接。','📢 发布','🔗 分享','🎙️ 录音','🛠️ 工具','⬇️ 下载','🗑️ 删除','菜单','工具','发布','分享','录音','下载','项目 - 新建 / 我的项目','导出','关闭','设置','语言','画质','存储','在此导入','电脑上双击选择文件 - 或拖放到此处']);
+add('ru',['Снять / Вставить / Поделиться - на базе TITAN','Готово к работе...','Загрузка...','Обработка...','Готово ✅ ','Выберите файл','Отправка в TITAN... ','Загружено: ','Копировать ссылку','Ссылка скопирована','Ошибка','Ошибка: ','Ошибка сервера','Загрузить - QAISYPRO','Выбрать файл','Файл не выбран','Как пользоваться - 3 шага','1. Выберите файл','2. Нажмите «Загрузить»','3. Скопируйте ссылку','Вы получите ссылку.','📢 Опубликовать','🔗 Поделиться','🎙️ Записать','🛠️ Инструменты','⬇️ Скачать','🗑️ Удалить','Меню','Инструменты','Публикация','Поделиться','Запись','Скачать','Проект - Новый / Мои проекты','Экспорт','Закрыть','Настройки','Язык','Качество','Хранилище','Импорт сюда','Двойной клик на ПК для выбора файла - или перетащите сюда']);
+add('nl',['Maken / Plakken / Delen - mogelijk gemaakt door TITAN','Klaar...','Uploaden...','Verwerken...','Voltooid ✅ ','Kies een bestand','Verzenden naar TITAN... ','Geüpload: ','Link kopiëren','Link gekopieerd','Fout','Fout: ','Serverfout','Uploaden - QAISYPRO','Bestand kiezen','Geen bestand gekozen','Zo werkt het - 3 stappen','1. Kies een bestand','2. Klik op Uploaden','3. Kopieer de link','Je krijgt een link.','📢 Publiceren','🔗 Delen','🎙️ Opnemen','🛠️ Hulpmiddelen','⬇️ Downloaden','🗑️ Verwijderen','Menu','Tools','Publiceren','Delen','Opnemen','Download','Project - Nieuw / Mijn projecten','Exporteren','Sluiten','Instellingen','Taal','Kwaliteit','Opslag','Hier importeren','Dubbelklik op pc om een bestand te kiezen - of sleep het hierheen']);
+add('ja',['撮影 / 貼付 / 共有 - TITAN 搭載','準備完了...','アップロード中...','処理中...','完了 ✅ ','ファイルを選択してください','TITAN に送信中... ','アップロード済み：','リンクをコピー','コピーしました','エラー','エラー：','サーバーエラー','アップロード - QAISYPRO','ファイル選択','ファイル未選択','使い方 - 3 ステップ','1. ファイルを選択','2. アップロードを押す','3. リンクをコピー','リンクが発行されます。','📢 公開','🔗 共有','🎙️ 録音','🛠️ ツール','⬇️ ダウンロード','🗑️ 削除','メニュー','ツール','公開','共有','録音','保存','プロジェクト - 新規 / マイプロジェクト','書き出し','閉じる','設定','言語','画質','ストレージ','ここに読み込む','PC ではダブルクリックで選択 - またはドラッグ＆ドロップ']);
+// back, projectShort, newProject, noProjects, publishFirst, confirmDelete, removed, recStop, micError, confirmNew
+const EXTRA={
+ darija:['العودة','بروجي','بروجي جديد','مازال ما كاين حتى بروجي','دير Publish هو الأول','تحيد هاد الملف من الشاشة؟','تحيد الملف','وقف','ما قدرتش نوصل للميكرو','تمسح لائحة البروجيات من هاد الجهاز؟'],
+ ar:['العودة','المشروع','مشروع جديد','لا توجد مشاريع بعد','انشر الملف أولا','إزالة هذا الملف من الشاشة؟','تمت إزالة الملف','إيقاف','تعذر الوصول إلى الميكروفون','مسح قائمة المشاريع من هذا الجهاز؟'],
+ en:['Back','Project','New project','No projects yet','Publish the file first','Remove this file from the screen?','File removed','Stop','Cannot access the microphone','Clear the project list on this device?'],
+ fr:['Retour','Projet','Nouveau projet','Aucun projet','Publiez d’abord le fichier','Retirer ce fichier de l’écran ?','Fichier retiré','Arrêter','Micro inaccessible','Effacer la liste des projets sur cet appareil ?'],
+ es:['Volver','Proyecto','Nuevo proyecto','Aún no hay proyectos','Publica primero el archivo','¿Quitar este archivo de la pantalla?','Archivo quitado','Parar','No se puede usar el micrófono','¿Borrar la lista de proyectos de este dispositivo?'],
+ pt:['Voltar','Projeto','Novo projeto','Ainda sem projetos','Publique o arquivo primeiro','Remover este arquivo da tela?','Arquivo removido','Parar','Sem acesso ao microfone','Limpar a lista de projetos neste dispositivo?'],
+ de:['Zurück','Projekt','Neues Projekt','Noch keine Projekte','Datei zuerst veröffentlichen','Diese Datei vom Bildschirm entfernen?','Datei entfernt','Stopp','Kein Zugriff auf das Mikrofon','Projektliste auf diesem Gerät löschen?'],
+ it:['Indietro','Progetto','Nuovo progetto','Nessun progetto','Pubblica prima il file','Rimuovere questo file dallo schermo?','File rimosso','Ferma','Microfono non accessibile','Cancellare la lista dei progetti su questo dispositivo?'],
+ tr:['Geri','Proje','Yeni proje','Henüz proje yok','Önce dosyayı yayınla','Bu dosya ekrandan kaldırılsın mı?','Dosya kaldırıldı','Durdur','Mikrofona erişilemiyor','Bu cihazdaki proje listesi silinsin mi?'],
+ hi:['वापस','प्रोजेक्ट','नया प्रोजेक्ट','अभी कोई प्रोजेक्ट नहीं','पहले फ़ाइल प्रकाशित करें','इस फ़ाइल को स्क्रीन से हटाएँ?','फ़ाइल हटाई गई','रोकें','माइक्रोफ़ोन उपलब्ध नहीं','इस डिवाइस की प्रोजेक्ट सूची मिटाएँ?'],
+ zh:['返回','项目','新建项目','暂无项目','请先发布文件','从屏幕上移除此文件？','文件已移除','停止','无法访问麦克风','清除此设备上的项目列表？'],
+ ru:['Назад','Проект','Новый проект','Проектов пока нет','Сначала опубликуйте файл','Убрать этот файл с экрана?','Файл убран','Стоп','Нет доступа к микрофону','Очистить список проектов на этом устройстве?'],
+ nl:['Terug','Project','Nieuw project','Nog geen projecten','Publiceer eerst het bestand','Dit bestand van het scherm verwijderen?','Bestand verwijderd','Stop','Geen toegang tot de microfoon','Projectlijst op dit apparaat wissen?'],
+ ja:['戻る','作品','新規プロジェクト','プロジェクトはまだありません','先にファイルを公開してください','このファイルを画面から削除しますか？','削除しました','停止','マイクを使えません','この端末のプロジェクト一覧を消去しますか？']
+};
+const EXTRA_KEYS=['back','projectShort','newProject','noProjects','publishFirst','confirmDelete','removed','recStop','micError','confirmNew'];
+for(const [code,v] of Object.entries(EXTRA)) EXTRA_KEYS.forEach((k,i)=>T[code][k]=v[i]);
+
+const $=id=>document.getElementById(id);
+const el=(tag,text)=>{ const e=document.createElement(tag); if(text) e.textContent=text; return e; };
+const store={ get:k=>{ try{return localStorage.getItem(k)}catch{return null} }, set:(k,v)=>{ try{localStorage.setItem(k,v)}catch{} } };
+
+let currentLang=store.get('qaisypro-lang'); if(!T[currentLang]) currentLang='en';
+let current=null, currentUrls=null, objectUrl=null, zoom=100, angle=0, scrollBefore=0, recorder=null, uploading=false;
+const t=()=>T[currentLang];
+
+/* ---------- languages ---------- */
 function applyLang(){
-  const t = getT();
-  document.querySelectorAll('[data-i18n]').forEach(el=>{
-    const k = el.getAttribute('data-i18n');
-    if(t[k] && el.id !== 'fileName') el.textContent = t[k];
+  document.querySelectorAll('[data-i18n]').forEach(e=>{
+    const k=e.dataset.i18n;
+    if(e.id==='fileName' && current) return;
+    if(t()[k]) e.textContent=t()[k];
   });
-  document.documentElement.dir = (currentLang==='ar'||currentLang==='darija') ? 'rtl' : 'ltr';
+  if(recorder) document.querySelectorAll('.recBtn').forEach(b=>b.textContent='⏹ '+t().recStop);
+  document.documentElement.lang=currentLang==='darija'?'ar-MA':currentLang;
+  document.documentElement.dir=(currentLang==='ar'||currentLang==='darija')?'rtl':'ltr';
+  for(const box of [$('langMenu'),$('settingsLang')]){
+    box.replaceChildren(...LANGS.map(([code,label])=>{
+      const b=el('button',label); b.className='lang-item'+(code===currentLang?' active':''); b.dir='auto';
+      b.onclick=()=>setLang(code); return b;
+    }));
+  }
 }
-function setLang(c){ currentLang=c; localStorage.setItem('qaisypro-lang',c); applyLang(); }
-function toggleMenu(){ document.getElementById('sideMenu').classList.toggle('open'); }
-function toggleSettings(){ document.getElementById('settingsPanel').classList.toggle('open'); }
-function toggleLang(){ document.getElementById('langMenu').classList.toggle('open'); }
+function setLang(code){ currentLang=code; store.set('qaisypro-lang',code); closePanels(); applyLang(); }
+
+/* ---------- panels (always open under the header) ---------- */
+function closePanels(){ document.querySelectorAll('.panel').forEach(p=>p.classList.remove('open')); }
+function togglePanel(id){ const open=$(id).classList.contains('open'); closePanels(); if(!open) $(id).classList.add('open'); }
+new ResizeObserver(()=>document.documentElement.style.setProperty('--hh',$('appHeader').offsetHeight+'px')).observe($('appHeader'));
+const say=msg=>{ $('status').textContent=msg; };
+
+/* ---------- import ---------- */
+function pickFile(){ $('fileInput').click(); }
+$('fileInput').addEventListener('change',()=>{ const f=$('fileInput').files[0]; if(f) setFile(f); $('fileInput').value=''; });
+// drop works anywhere on the page, so a missed drop never opens the file outside the app
+const hasFiles=e=>[...(e.dataTransfer?.types||[])].includes('Files');
+document.addEventListener('dragover',e=>{ if(!hasFiles(e)) return; e.preventDefault(); $('dropZone').classList.add('over'); });
+document.addEventListener('dragleave',e=>{ if(!e.relatedTarget) $('dropZone').classList.remove('over'); });
+document.addEventListener('drop',e=>{ if(!hasFiles(e)) return; e.preventDefault(); $('dropZone').classList.remove('over'); const f=e.dataTransfer.files[0]; if(f) setFile(f); });
+
+function setFile(f){
+  current=f; currentUrls=null;
+  $('fileName').textContent=f.name;
+  $('result').replaceChildren();
+  if(!uploading){ setProgress(0); say(''); }
+  openViewer();
+}
+
+/* ---------- viewer ---------- */
+// TITAN BRAIN: which kind of file is this
+function kindOf(f){
+  const n=f.name.toLowerCase(), m=f.type||'';
+  if(m.startsWith('video/')||/\.(mp4|mov|webm|mkv)$/.test(n)) return 'video';
+  if(m.startsWith('audio/')||/\.(mp3|wav|ogg|m4a)$/.test(n)) return 'audio';
+  if(m.startsWith('image/')||/\.(jpg|jpeg|png|webp|gif)$/.test(n)) return 'image';
+  if(/\.(txt|md|srt|json)$/.test(n)) return 'message';
+  return 'file';
+}
+function openViewer(){
+  if(!current) return;
+  closePanels();
+  if(!$('viewer').classList.contains('open')) scrollBefore=window.scrollY;
+  releaseViewer();
+  objectUrl=URL.createObjectURL(current);
+  const kind=kindOf(current); zoom=100; angle=0;
+  let node;
+  if(kind==='video'||kind==='audio'){ node=el(kind); node.controls=true; node.playsInline=true; node.src=objectUrl; }
+  else if(kind==='image'){ node=el('img'); node.src=objectUrl; node.alt=current.name; }
+  else if(kind==='message'){ node=el('pre'); current.slice(0,100000).text().then(x=>node.textContent=x); }
+  else { node=el('a','📁 '+current.name); node.href=objectUrl; node.download=current.name; }
+  $('viewerStage').replaceChildren(node);
+  $('viewerTools').style.display=(kind==='video'||kind==='image')?'flex':'none';
+  $('viewerInfo').textContent=`🧠 TITAN BRAIN: ${kind.toUpperCase()} · ${current.name} · ${Math.round(current.size/1024)} KB`;
+  applyZoom();
+  $('viewer').classList.add('open');
+  $('viewer').scrollIntoView({block:'start'});
+}
+function releaseViewer(){ $('viewerStage').replaceChildren(); if(objectUrl) URL.revokeObjectURL(objectUrl); objectUrl=null; }
+function closeViewer(){
+  if(!$('viewer').classList.contains('open')) return;
+  $('viewer').classList.remove('open');
+  releaseViewer();
+  window.scrollTo(0,scrollBefore);
+}
+function applyZoom(){
+  $('viewerZoom').textContent=zoom+'%';
+  const m=$('viewerStage').querySelector('img,video'); if(!m) return;
+  const plain=zoom===100;
+  m.style.width=plain?'':zoom+'%'; m.style.maxWidth=plain?'':'none'; m.style.maxHeight=plain?'':'none';
+  m.style.transform=angle?`rotate(${angle}deg)`:'';
+}
+function zoomIn(){ zoom=Math.min(200,zoom+25); applyZoom(); }
+function zoomOut(){ zoom=Math.max(50,zoom-25); applyZoom(); }
+function rotate(){ angle=(angle+90)%360; applyZoom(); }
+
+/* ---------- header actions ---------- */
+function needFile(){ if(!current){ say(t().selectFile); closePanels(); } return !!current; }
+function doTools(){ if(needFile()) openViewer(); }
+
+function setProgress(p){ $('arenaBar').style.width=p+'%'; $('arenaPercent').textContent=p+'%'; }
+const projects=()=>{ try{return JSON.parse(store.get('qaisypro-projects'))||[]}catch{return []} };
+function linkRow(url){
+  const p=el('p'), a=el('a',url), b=el('button','📋 '+t().copy);
+  a.href=url; a.target='_blank'; a.rel='noopener'; a.dir='ltr';
+  b.onclick=()=>copy(url);
+  p.append(a,el('br'),b); return p;
+}
+async function copy(text){ try{ await navigator.clipboard.writeText(text); say(t().copied); }catch{ say(text); } }
+
+function upload(){
+  if(uploading||!needFile()) return;
+  closePanels();
+  const f=current, fd=new FormData(), x=new XMLHttpRequest();
+  fd.append('file',f);
+  const busy=b=>{ uploading=b; $('uploadBtn').disabled=b; };
+  const fail=msg=>{ busy(false); setProgress(0); say(t().errorPrefix+msg); $('arenaStatus').textContent=t().error; };
+  busy(true); setProgress(0); say(t().sending+f.name); $('arenaStatus').textContent=t().uploading;
+  x.upload.onprogress=e=>{ if(e.lengthComputable){ const p=Math.round(e.loaded/e.total*100); setProgress(p); if(p===100) $('arenaStatus').textContent=t().processing; } };
+  x.onerror=()=>fail(t().serverError);
+  x.onload=()=>{
+    let d; try{ d=JSON.parse(x.responseText); }catch{ return fail(t().serverError+' ('+x.status+')'); }
+    if(!d.success) return fail(d.error||x.status);
+    busy(false); setProgress(100);
+    const urls=d.urls.map(u=>encodeURI(u));
+    store.set('qaisypro-projects',JSON.stringify([{name:f.name,urls,date:new Date().toISOString()},...projects()].slice(0,100)));
+    if(current===f){ currentUrls=urls; $('result').replaceChildren(...urls.map(linkRow)); }
+    say(t().uploaded+d.uploaded.join(', ')); $('arenaStatus').textContent=t().done;
+  };
+  x.open('POST','/api/qaisypro'); x.send(fd);
+}
+function doPublish(){
+  if(!needFile()) return;
+  closePanels();
+  if(currentUrls){ say(t().uploaded+current.name); $('result').scrollIntoView({block:'center'}); return; }
+  upload();
+}
+async function doShare(){
+  if(!needFile()) return;
+  closePanels();
+  if(!currentUrls) return say(t().publishFirst);
+  const text=currentUrls.join('\n');
+  if(navigator.share){ try{ await navigator.share({title:current.name,text}); return; }catch(e){ if(e.name==='AbortError') return; } }
+  copy(text);
+}
+async function doRecord(){
+  closePanels();
+  if(recorder){ recorder.stop(); return; }
+  if(doRecord.asking) return;
+  doRecord.asking=true;
+  try{
+    const stream=await navigator.mediaDevices.getUserMedia({audio:true});
+    const chunks=[], rec=new MediaRecorder(stream);
+    rec.ondataavailable=e=>chunks.push(e.data);
+    rec.onstop=()=>{
+      stream.getTracks().forEach(x=>x.stop()); recorder=null;
+      document.querySelectorAll('.recBtn').forEach(b=>{ b.classList.remove('rec'); b.innerHTML=b.dataset.html; });
+      applyLang();
+      const type=rec.mimeType||'audio/webm';
+      setFile(new File(chunks,`record-${Date.now()}.${type.includes('mp4')?'m4a':type.includes('ogg')?'ogg':'webm'}`,{type}));
+    };
+    rec.start(); recorder=rec;
+    document.querySelectorAll('.recBtn').forEach(b=>{ b.dataset.html=b.innerHTML; b.classList.add('rec'); });
+    applyLang();
+  }catch{ say(t().micError); }
+  finally{ doRecord.asking=false; }
+}
+function saveFile(blob,name){
+  const url=URL.createObjectURL(blob), a=el('a'); a.href=url; a.download=name; a.click();
+  setTimeout(()=>URL.revokeObjectURL(url),10000);
+}
+function doDownload(){ if(needFile()){ closePanels(); saveFile(current,current.name); } }
+function renderProjects(){
+  const list=projects();
+  $('projectList').replaceChildren(...(list.length?list.map(p=>{ const d=el('div'); d.append(el('h4',p.name),...p.urls.map(linkRow)); return d; }):[el('p',t().noProjects)]));
+}
+function openProject(){ renderProjects(); togglePanel('projectPanel'); }
+function newProject(){
+  if(projects().length && !confirm(t().confirmNew)) return;
+  store.set('qaisypro-projects','[]'); clearFile(); renderProjects();
+}
+function doExport(){
+  closePanels();
+  const list=projects();
+  if(!list.length) return say(t().noProjects);
+  saveFile(new Blob([JSON.stringify(list,null,2)],{type:'application/json'}),'qaisypro-project.json');
+}
+function clearFile(){
+  closeViewer(); current=null; currentUrls=null;
+  $('result').replaceChildren(); $('fileName').textContent=t().noFile;
+}
+// removes the file from the screen only; nothing is deleted on the server
+function doDelete(){ if(needFile() && confirm(t().confirmDelete)){ closePanels(); clearFile(); say(t().removed); } }
+
 applyLang();
-document.getElementById('fileInput').onchange = () => {
-  const f = document.getElementById('fileInput').files[0];
-  if(f){ document.getElementById('fileName').textContent = f.name; }
-};
-async function upload(){
-  const t = getT();
-  const f = document.getElementById('fileInput').files[0];
-  const status = document.getElementById('status');
-  if(!f){ status.textContent = t.selectFile; return; }
-  status.textContent = t.sending + f.name;
-  const fd = new FormData(); fd.append('file', f);
-  const r = await fetch('/api/qaisypro', { method:'POST', body:fd });
-  const d = await r.json();
-  if(d.success){ status.textContent = t.uploaded + d.uploaded.join(', '); document.getElementById('result').innerHTML = d.urls.map(u=>`<p><a href="${u}" target="_blank">${u}</a></p><button onclick="navigator.clipboard.writeText('${u}')">📋 ${t.copy}</button>`).join(''); }
-  else { status.textContent = t.errorPrefix + d.error; }
-}
 </script>
-  <!-- QAISYPRO - TITAN BRAIN - LAST STEP - ADD ONLY, NO DELETE -->
-<style>
-#qaisyViewer{position:fixed;inset:0;background:rgba(0,0,0,.85);z-index:9999;display:none;align-items:center;justify-content:center;padding:12px}
-#qaisyBox{background:#111;border:2px solid #D4AF37;border-radius:16px;width:min(720px,94vw);max-height:92vh;overflow:hidden;display:flex;flex-direction:column}
-#qaisyHead{display:flex;gap:6px;align-items:center;padding:10px;background:#000;flex-wrap:wrap}
-#qaisyHead button{background:#D4AF37;color:#000;border:0;padding:8px 12px;border-radius:8px;font-weight:bold;cursor:pointer}
-#qaisyHead button.ghost{background:#222;color:#fff}
-#qaisyStage{padding:12px;overflow:auto;text-align:center;flex:1}
-#qaisyStage video,#qaisyStage img,#qaisyStage audio{max-width:100%;border-radius:10px}
-#qaisyInfo{padding:10px;font-size:13px;color:#fff;background:#1a1a1a}
-#qaisyBrainBadge{display:inline-block;background:#0f0;color:#000;padding:3px 8px;border-radius:20px;font-weight:bold;font-size:12px}
-</style>
-
-<div id="qaisyViewer">
-  <div id="qaisyBox">
-    <div id="qaisyHead">
-      <button onclick="qaisyBack()">⬅️ العودة</button>
-      <button class="ghost" onclick="qaisyZoom(-20)">➖ تصغير</button>
-      <button class="ghost" onclick="qaisyZoom(20)">➕ تكبير</button>
-      <span id="qaisyZoomLabel" style="color:#fff;font-weight:bold">100%</span>
-      <button class="ghost" onclick="qaisyBack()" style="margin-left:auto">✕ إغلاق</button>
-    </div>
-    <div id="qaisyStage"></div>
-    <div id="qaisyInfo"></div>
-  </div>
-</div>
-
-<script>
-// === TITAN BRAIN - Neural Network Challenge - Feature Classifier ===
-const QAISY_BRAIN = {
-  // شبكة عصبية بسيطة: أوزان لكل نوع ميزة
-  weights: {
-    video:   { type_video: 3.0, ext_mp4: 2.0, size_big: 1.0, name_clip: 1.0 },
-    image:   { type_image: 3.0, ext_img: 2.0, size_mid: 1.0 },
-    audio:   { type_audio: 3.0, ext_mp3: 2.0, name_voice: 1.0 },
-    message: { ext_txt: 2.0, ext_json: 2.0, name_msg: 2.0, size_small: 1.0 },
-    file:    { ext_zip: 2.0, ext_pdf: 2.0, size_big: 0.5 }
-  },
-  // خوارزمية التحدي: كل ميزة تتحدى الأخرى، الرابح هو الأعلى نقاط، باش نتفاداو التنافس
-  challenge: function(file){
-    const name = (file.name||'').toLowerCase();
-    const type = (file.type||'').toLowerCase();
-    const size = file.size||0;
-    const signals = {
-      type_video: type.startsWith('video/') ? 1:0,
-      type_image: type.startsWith('image/') ? 1:0,
-      type_audio: type.startsWith('audio/') ? 1:0,
-      ext_mp4: /\.(mp4|mov|webm|mkv)$/.test(name)?1:0,
-      ext_img: /\.(jpg|jpeg|png|webp|gif)$/.test(name)?1:0,
-      ext_mp3: /\.(mp3|wav|ogg|m4a)$/.test(name)?1:0,
-      ext_txt: /\.(txt|md|srt)$/.test(name)?1:0,
-      ext_json: /\.(json)$/.test(name)?1:0,
-      ext_zip: /\.(zip|rar)$/.test(name)?1:0,
-      ext_pdf: /\.(pdf|docx)$/.test(name)?1:0,
-      size_big: size>20*1024*1024?1:0,
-      size_mid: size>1024*1024 && size<=20*1024*1024?1:0,
-      size_small: size<=1024*1024?1:0,
-      name_clip: /clip|arena|video|فيديو/.test(name)?1:0,
-      name_voice: /voice|audio|صوت|رسالة/.test(name)?1:0,
-      name_msg: /msg|chat|message|رسائل/.test(name)?1:0
-    };
-    let best='file', bestScore=-1, scores={};
-    for(const feat in this.weights){
-      let s=0;
-      for(const k in this.weights[feat]) s += (signals[k]||0) * this.weights[feat][k];
-      // تحدي: إلا تساواو، كيربح اللي عندو الأولوية الأقل تنافس
-      scores[feat]=s;
-      if(s>bestScore){ bestScore=s; best=feat; }
-    }
-    return { feature: best, score: bestScore, scores: scores };
-  }
-};
-
-let qaisyZoomVal = 100;
-let qaisyCurrentFile = null;
-
-function qaisyOpen(file){
-  qaisyCurrentFile = file;
-  const brain = QAISY_BRAIN.challenge(file);
-  const stage = document.getElementById('qaisyStage');
-  const info = document.getElementById('qaisyInfo');
-  const url = URL.createObjectURL(file);
-  qaisyZoomVal = 100; qaisyApplyZoom();
-
-  let html = '';
-  if(brain.feature==='video') html = `<video src="${url}" controls autoplay style="width:100%"></video>`;
-  else if(brain.feature==='image') html = `<img src="${url}" id="qaisyImg">`;
-  else if(brain.feature==='audio') html = `<audio src="${url}" controls autoplay style="width:100%"></audio><p style="color:#fff">🎙️ صوت - تشغيل داخل البرنامج</p>`;
-  else if(brain.feature==='message') html = `<p style="color:#fff">💬 رسائل / نص - غادي يتحمل و يتقرا في البرنامج</p><a href="${url}" download="${file.name}" style="color:#D4AF37">⬇️ تحميل الملف</a>`;
-  else html = `<p style="color:#fff">📁 ملف - ${file.name}</p><a href="${url}" download="${file.name}" style="color:#D4AF37">⬇️ تحميل</a>`;
-
-  stage.innerHTML = html;
-  info.innerHTML = `<span id="qaisyBrainBadge">🧠 TITAN BRAIN: ${brain.feature.toUpperCase()}</span> &nbsp; <b>${file.name}</b> - ${Math.round(file.size/1024)} KB - نقاط: ${brain.score} - الميزة مفعلة بوحدها، بلا تنافس - <span style="color:#D4AF37">العودة كترجعك للصفحة السابقة، و كل الأزرار كيبقاو خدامين</span>`;
-  document.getElementById('qaisyViewer').style.display='flex';
-  // الصفحة الرئيسية كتبقى موجودة تحت، ما كتمسحش
-}
-
-function qaisyBack(){
-  document.getElementById('qaisyViewer').style.display='none';
-  // الرجوع للصفحة السابقة: شريط التحميل + الأزرار + الإعدادات + اللغات كيبقاو
-  const s = document.getElementById('status');
-  if(s) s.textContent = '✅ رجعتي للصفحة السابقة - كلشي خدام';
-  if(window.applyLang) applyLang();
-}
-
-function qaisyZoom(d){
-  qaisyZoomVal = Math.max(50, Math.min(200, qaisyZoomVal+d));
-  qaisyApplyZoom();
-}
-function qaisyApplyZoom(){
-  const l = document.getElementById('qaisyZoomLabel');
-  if(l) l.textContent = qaisyZoomVal + '%';
-  const st = document.getElementById('qaisyStage');
-  if(st) st.style.transform = `scale(${qaisyZoomVal/100})`;
-  const img = document.getElementById('qaisyImg');
-  if(img) img.style.width = qaisyZoomVal + '%';
-}
-
-// ربط تلقائي: ملي كتختار ملف، كيتحل في الإطار الصغير، ماشي في صفحة جديدة
-(function(){
-  const inp = document.getElementById('fileInput');
-  if(inp && !inp.dataset.qaisyBrain){
-    inp.dataset.qaisyBrain='1';
-    inp.addEventListener('change', ()=>{
-      const f = inp.files[0];
-      if(f) qaisyOpen(f);
-    });
-  }
-})();
-</script>
-<!-- END TITAN BRAIN -->
-  <script>
-// FIX: منع الملف يتحل برا - يبقى داخل البرنامج
-(function(){
-  const inp = document.getElementById('fileInput');
-  if(!inp) return;
-  // نحيدو أي سلوك قديم ديال window.open
-  const newInp = inp.cloneNode(true);
-  inp.parentNode.replaceChild(newInp, inp);
-  newInp.addEventListener('change', function(e){
-    e.preventDefault(); e.stopPropagation();
-    const f = newInp.files[0];
-    if(!f) return;
-    // 1. نعطيو إسم الملف في البلاصة ديالو
-    const fn = document.getElementById('fileName');
-    if(fn) fn.textContent = f.name;
-    const st = document.getElementById('status');
-    if(st) st.textContent = '✅ الملف واجد: ' + f.name + ' - ما تحلش برا، تحل هنا';
-    // 2. نفتحو في فيور صغير داخل البرنامج، ماشي إكران كاملة
-    let v = document.getElementById('qaisyViewer');
-    if(!v){
-      v = document.createElement('div');
-      v.id = 'qaisyViewer';
-      v.style.cssText = 'position:fixed;right:10px;bottom:10px;width:min(520px,94vw);max-height:75vh;background:#111;border:2px solid #D4AF37;border-radius:16px;z-index:9999;padding:10px;overflow:auto';
-      document.body.appendChild(v);
-    }
-    const url = URL.createObjectURL(f);
-    let inner = '';
-    if(f.type.startsWith('video/')) inner = `<video src="${url}" controls autoplay style="width:100%;border-radius:10px"></video>`;
-    else if(f.type.startsWith('image/')) inner = `<img src="${url}" style="width:100%;border-radius:10px">`;
-    else if(f.type.startsWith('audio/')) inner = `<audio src="${url}" controls autoplay style="width:100%"></audio>`;
-    else inner = `<p style="color:#fff">${f.name}</p><a href="${url}" download="${f.name}" style="color:#D4AF37">⬇️ تحميل</a>`;
-    v.innerHTML = `
-      <div style="display:flex;gap:6px;margin-bottom:8px">
-        <button onclick="document.getElementById('qaisyViewer').style.display='none'" style="background:#D4AF37;border:0;padding:8px 12px;border-radius:8px;font-weight:bold;cursor:pointer">⬅️ العودة - للصفحة السابقة</button>
-        <button onclick="qaisyZoomFix(20)" style="background:#222;color:#fff;border:0;padding:8px;border-radius:8px;cursor:pointer">➕</button>
-        <button onclick="qaisyZoomFix(-20)" style="background:#222;color:#fff;border:0;padding:8px;border-radius:8px;cursor:pointer">➖</button>
-        <button onclick="document.getElementById('qaisyViewer').style.display='none'" style="background:#222;color:#fff;border:0;padding:8px;border-radius:8px;margin-left:auto;cursor:pointer">✕</button>
-      </div>
-      <div id="qaisyStageFix">${inner}</div>
-      <p style="color:#fff;font-size:12px">الصفحة الرئيسية باقية مورا هاد الشاشة الصغيرة - ما تبدلاتش - زر اللغات و الإعدادات خدامين</p>`;
-    v.style.display = 'block';
-    // نسميو الزووم
-    window.qaisyZoomFix = function(d){
-      const s = document.getElementById('qaisyStageFix');
-      if(!s) return;
-      const cur = parseInt(s.dataset.z||'100');
-      const nz = Math.max(50, Math.min(200, cur+d));
-      s.dataset.z = nz;
-      s.style.transform = 'scale('+(nz/100)+')';
-      s.style.transformOrigin = 'top left';
-    };
-  });
-  // زر اللغات: نعطيوه كتابة باش يبان خدام
-  const allBtns = document.querySelectorAll('button');
-  allBtns.forEach(b=>{
-    if(b.id && b.id.toLowerCase().includes('lang')) b.textContent = '🌐 اللغات';
-    if(b.id && b.id.toLowerCase().includes('setting')) b.textContent = '⚙️ الإعدادات';
-  });
-})();
-</script>
-  <div style="position:fixed;top:0;left:0;right:0;z-index:99999;background:#000;padding:8px;text-align:left"><button onclick="qaisyBack()" style="background:#D4AF37;color:#000;border:0;padding:10px 16px;border-radius:10px;font-weight:bold;cursor:pointer">⬅️ العودة - للصفحة السابقة</button></div>
-  <!-- زر اللغات - ديما باين - لا يتحدف -->
-<div style="position:fixed;top:50px;right:10px;z-index:100000;background:#000;border:2px solid #D4AF37;border-radius:12px;padding:6px">
-  <button onclick="qaisyLangToggle()" style="background:#D4AF37;color:#000;border:0;padding:10px 14px;border-radius:8px;font-weight:bold;cursor:pointer">🌐 اللغات / Languages</button>
-  <div id="qaisyLangMenu" style="display:none;margin-top:6px;background:#111;border-radius:8px;overflow:hidden">
-    <button onclick="qaisySetLang('ar')" style="display:block;width:100%;background:#222;color:#fff;border:0;padding:10px;text-align:left;cursor:pointer">🇲🇦 العربية - Darija</button>
-    <button onclick="qaisySetLang('en')" style="display:block;width:100%;background:#222;color:#fff;border:0;padding:10px;text-align:left;cursor:pointer">🇺🇸 English</button>
-    <button onclick="qaisySetLang('fr')" style="display:block;width:100%;background:#222;color:#fff;border:0;padding:10px;text-align:left;cursor:pointer">🇫🇷 Français</button>
-    <button onclick="qaisySetLang('es')" style="display:block;width:100%;background:#222;color:#fff;border:0;padding:10px;text-align:left;cursor:pointer">🇪🇸 Español</button>
-  </div>
-</div>
-<script>
-function qaisyLangToggle(){ const m=document.getElementById('qaisyLangMenu'); if(m) m.style.display = m.style.display==='none' ? 'block' : 'none'; }
-function qaisySetLang(l){ 
-  localStorage.setItem('qaisyLang', l);
-  if(window.applyLang) applyLang();
-  const m=document.getElementById('qaisyLangMenu'); if(m) m.style.display='none';
-  const s=document.getElementById('status'); if(s) s.textContent='✅ اللغة تبدلات: '+l;
-  // ترجمة سريعة للعناوين الرئيسية
-  if(l==='ar'){ document.title='QaisyPro - TITAN'; }
-}
-</script>
-  </body>
+</body>
 </html>
