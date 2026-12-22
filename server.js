@@ -7,6 +7,7 @@ import multer from 'multer';
 import os from 'os';
 import fs from 'fs';
 import path from 'path';
+import { pipeline } from 'stream/promises';
 import unzipper from 'unzipper';
 import { S3Client, PutObjectCommand, CreateMultipartUploadCommand, UploadPartCommand, CompleteMultipartUploadCommand, AbortMultipartUploadCommand } from '@aws-sdk/client-s3';
 
@@ -100,15 +101,42 @@ app.get('/api/health', healthHandler);
 app.get('/healthz', healthHandler);
 app.use(express.static('public', { maxAge: 0, etag: false }));
 
-const uploadChunk = multer({ dest: os.tmpdir() });
-const chunksDir = path.join(os.tmpdir(), 'qaisypro-chunks');
-if (!fs.existsSync(chunksDir)) fs.mkdirSync(chunksDir, { recursive: true });
+// Resumable upload: 2 MB chunks kept on disk until the file is published.
+// Set CHUNKS_DIR (or attach a Railway volume) to keep half-finished uploads across deploys.
+const volume = process.env.RAILWAY_VOLUME_MOUNT_PATH;
+const chunksDir = process.env.CHUNKS_DIR || path.join(volume || os.tmpdir(), 'qaisypro-chunks');
+const incomingDir = path.join(chunksDir, '_incoming');
+fs.mkdirSync(incomingDir, { recursive: true });
+const uploadChunk = multer({ dest: incomingDir, limits: { fileSize: 10 * MB } });
+const jobs = new Map(); // uploadId -> running publish
+const failures = new Map(); // uploadId -> last publish error
+
+const chunkDir = (id) => (/^[A-Za-z0-9_-]{1,80}$/.test(id || '') && id !== '_incoming' ? path.join(chunksDir, id) : null);
+const listChunks = (dir) => (fs.existsSync(dir) ? fs.readdirSync(dir).filter((f) => /^\d+\.part$/.test(f)).map((f) => parseInt(f, 10)).sort((a, b) => a - b) : []);
+const readDone = (dir) => { try { return JSON.parse(fs.readFileSync(path.join(dir, 'done.json'), 'utf8')); } catch { return null; } };
+
+// forget uploads nobody touched for 7 days
+const sweep = () => {
+  for (const root of [chunksDir, incomingDir]) {
+    for (const n of fs.readdirSync(root)) {
+      const p = path.join(root, n);
+      try { if (p !== incomingDir && Date.now() - fs.statSync(p).mtimeMs > 7 * 24 * 3600e3) fs.rmSync(p, { recursive: true, force: true }); } catch {}
+    }
+  }
+};
+sweep();
+setInterval(sweep, 3600e3).unref();
 
 app.post('/api/upload/chunk', uploadChunk.single('chunk'), (req, res) => {
   try {
-    const { uploadId, index } = req.body;
-    const dir = path.join(chunksDir, safeName(uploadId));
-    if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+    const dir = chunkDir(req.body.uploadId);
+    const index = Number(req.body.index);
+    if (!dir || !req.file || !Number.isInteger(index) || index < 0) {
+      if (req.file) fs.unlink(req.file.path, () => {});
+      return res.status(400).json({ success: false, error: 'Bad chunk' });
+    }
+    if (readDone(dir)) { fs.unlink(req.file.path, () => {}); return res.json({ success: true, chunk: index }); }
+    fs.mkdirSync(dir, { recursive: true });
     fs.renameSync(req.file.path, path.join(dir, `${index}.part`));
     res.json({ success: true, chunk: index });
   } catch (e) {
@@ -117,46 +145,72 @@ app.post('/api/upload/chunk', uploadChunk.single('chunk'), (req, res) => {
 });
 
 app.get('/api/upload/status', (req, res) => {
-  const dir = path.join(chunksDir, safeName(req.query.uploadId || ''));
-  if (!fs.existsSync(dir)) return res.json({ uploaded: [] });
-  const uploaded = fs.readdirSync(dir).map(f => parseInt(f.split('.')[0])).filter(n => !isNaN(n));
-  res.json({ uploaded });
+  res.setHeader('Cache-Control', 'no-store');
+  const dir = chunkDir(req.query.uploadId);
+  if (!dir) return res.status(400).json({ success: false, error: 'Bad uploadId' });
+  res.json({ uploaded: listChunks(dir), processing: jobs.has(req.query.uploadId), done: readDone(dir) });
 });
 
-app.post('/api/upload/finish', async (req, res) => {
+async function publish(dir, { teamLink = 'hassania', fileName = 'clip.mp4', icon = 'video', signalMap = {} }) {
+  const name = safeName(fileName) || 'file';
+  const stamp = Date.now();
+  const finalPath = path.join(incomingDir, `${stamp}-${path.basename(dir)}`);
   try {
-    const { uploadId, teamLink = 'hassania', fileName = 'clip.mp4', icon = 'video', signalMap = {} } = req.body;
-    const dir = path.join(chunksDir, safeName(uploadId));
-    const parts = fs.readdirSync(dir).sort((a, b) => parseInt(a) - parseInt(b));
-    const stamp = Date.now();
-    const finalPath = path.join(os.tmpdir(), `${stamp}-${safeName(fileName)}`);
-    const ws = fs.createWriteStream(finalPath);
-    for (const p of parts) { ws.write(fs.readFileSync(path.join(dir, p))); }
-    ws.end();
-    await new Promise(r => ws.on('finish', r));
+    await pipeline(async function* () {
+      for (const i of listChunks(dir)) yield* fs.createReadStream(path.join(dir, `${i}.part`));
+    }, fs.createWriteStream(finalPath));
     const uploaded = [];
-    const base = CDN_URL;
-    const isZip = fileName.toLowerCase().endsWith('.zip');
-    const bestNode = pickBestNode(signalMap);
-    if (isZip) {
+    if (name.toLowerCase().endsWith('.zip')) {
       const zip = await unzipper.Open.file(finalPath);
-      for (const e of zip.files.filter(x => x.type === 'File')) {
+      for (const e of zip.files.filter((x) => x.type === 'File')) {
         const n = safeName(e.path);
         if (!n) continue;
-        const Key = `qaisypro/${stamp}-${n}`;
-        await put(Key, e.uncompressedSize, e.stream());
+        await put(`qaisypro/${stamp}-${n}`, e.uncompressedSize, e.stream());
         uploaded.push(n);
       }
     } else {
-      await put(`qaisypro/${stamp}-${safeName(fileName)}`, fs.statSync(finalPath).size, fs.createReadStream(finalPath));
-      uploaded.push(fileName);
+      await put(`qaisypro/${stamp}-${name}`, fs.statSync(finalPath).size, fs.createReadStream(finalPath));
+      uploaded.push(name);
     }
-    fs.rmSync(dir, { recursive: true, force: true });
-    fs.unlink(finalPath, () => {});
-    const urls = uploaded.map(n => `${base}/qaisypro/${stamp}-${n}`);
-    res.json({ success: true, system: 'Qaisypro', mode: 'TITAN', team: 'CROSS-TEAM-ONE', via: bestNode, uploaded, urls, teamLink, icon, keepOpen: true });
+    const urls = uploaded.map((n) => `${CDN_URL}/qaisypro/${stamp}-${n}`);
+    const result = { success: true, system: 'Qaisypro', mode: 'TITAN', team: 'CROSS-TEAM-ONE', via: pickBestNode(signalMap), uploaded, urls, teamLink, icon, keepOpen: true };
+    fs.writeFileSync(path.join(dir, 'done.json'), JSON.stringify(result));
+    for (const i of listChunks(dir)) fs.rmSync(path.join(dir, `${i}.part`), { force: true });
+    return result;
+  } finally {
+    fs.rm(finalPath, { force: true }, () => {});
+  }
+}
+
+// Safe to call twice: the page and the service worker may both ask to finish.
+// With async:true it answers 202 at once and the client polls until it is done.
+app.post('/api/upload/finish', async (req, res) => {
+  const { uploadId, total, size, async: later } = req.body;
+  const dir = chunkDir(uploadId);
+  if (!dir) return res.status(400).json({ success: false, error: 'Bad uploadId' });
+  const done = readDone(dir);
+  if (done) return res.json(done);
+  const missingEnv = configured();
+  if (missingEnv.length) return res.status(503).json({ success: false, error: `Missing env vars: ${missingEnv.join(', ')}` });
+  if (!jobs.has(uploadId)) {
+    if (later && failures.has(uploadId)) {
+      const error = failures.get(uploadId);
+      failures.delete(uploadId);
+      return res.status(500).json({ success: false, error });
+    }
+    const have = listChunks(dir);
+    const complete = have.length && (total === undefined || (have.length === Number(total) && have.every((v, i) => v === i)))
+      && (size === undefined || have.reduce((sum, i) => sum + fs.statSync(path.join(dir, `${i}.part`)).size, 0) === Number(size));
+    if (!complete) return res.status(409).json({ success: false, error: 'Missing chunks', uploaded: have });
+    failures.delete(uploadId);
+    const job = publish(dir, req.body);
+    jobs.set(uploadId, job);
+    job.catch((e) => { console.error(e); failures.set(uploadId, e.message); }).finally(() => jobs.delete(uploadId));
+  }
+  if (later) return res.status(202).json({ success: true, processing: true });
+  try {
+    res.json(await jobs.get(uploadId));
   } catch (e) {
-    console.error(e);
     res.status(500).json({ success: false, error: e.message });
   }
 });

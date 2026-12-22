@@ -11,6 +11,17 @@
   .tool{flex:none;display:flex;gap:6px;align-items:center;padding:6px 12px;border-radius:8px;background:#18181b;border:1px solid #27272a;color:#d4d4d8;font-size:12px}
   .tool.gold{background:rgba(251,191,36,.1);border-color:rgba(251,191,36,.3);color:#fbbf24}
   .tool.rec{background:#c00;color:#fff}
+  .job{margin-top:12px;padding:12px;border-radius:12px;background:#09090b;border:1px solid rgba(251,191,36,.45)}
+  .job p{margin:0;font-size:12px;overflow-wrap:anywhere;white-space:pre-line}
+  .job .job-title{font-weight:bold;color:#fff}
+  .job .job-stats{color:#a1a1aa;font-variant-numeric:tabular-nums}
+  .job-bar{margin:8px 0;height:6px;border-radius:99px;background:#27272a;overflow:hidden}
+  .job-bar div{height:100%;background:#fbbf24;transition:width .3s}
+  .job-actions{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+  .job-actions button{flex:1 1 40%;min-height:40px;border-radius:8px;border:0;font-size:12px;font-weight:bold;background:#27272a;color:#fff}
+  .job-actions .job-main{background:#fbbf24;color:#000}
+  .job-actions .job-x{flex:0 0 40px}
+  .job-actions button:disabled{opacity:.6}
   #dropZone.over{border-color:#fbbf24;background:#332b0d}
   #resultBox:has(#result:empty){display:none}
 
@@ -50,7 +61,7 @@
 <body class="bg-[#09090b] text-zinc-100 font-sans antialiased min-h-screen flex flex-col selection:bg-amber-400 selection:text-black">
 <header id="appHeader" class="sticky top-0 z-30 bg-[#09090b]/90 backdrop-blur-md border-b border-zinc-800/80 px-4 py-3">
   <div class="max-w-md mx-auto flex items-center justify-between gap-2">
-    <button id="fixedBack" type="button" class="flex items-center gap-1.5 text-xs font-medium bg-zinc-900 hover:bg-zinc-800 text-amber-400 border border-zinc-800 px-3 py-1.5 rounded-full" onclick="var b=document.getElementById('centerBox');if(b)b.style.display='none';var s=document.getElementById('centerStage');if(s)s.innerHTML='';var v=document.getElementById('viewer');if(v)v.classList.remove('open');if(window.history.length>1){window.history.back()}else{window.location.href='/'}"><span>←</span><span data-i18n="back">Back</span></button>
+    <button id="fixedBack" type="button" data-i18n-aria="back" aria-label="Back" class="flex items-center justify-center w-10 h-10 shrink-0 text-base bg-zinc-900 hover:bg-zinc-800 text-amber-400 border border-zinc-800 rounded-full" onclick="var b=document.getElementById('centerBox');if(b)b.style.display='none';var s=document.getElementById('centerStage');if(s)s.innerHTML='';var v=document.getElementById('viewer');if(v)v.classList.remove('open');if(window.history.length>1){window.history.back()}else{window.location.href='/'}">⬅️</button>
     <div class="text-center min-w-0" dir="ltr">
       <span class="text-[11px] font-bold tracking-wider uppercase text-amber-400 block">QaisyPro • TITAN</span>
       <span class="text-[10px] text-zinc-400">CROSS TEAM ONE</span>
@@ -150,6 +161,7 @@
         <p id="fileName" class="text-xs text-amber-400 mt-2 break-all" data-i18n="noFile">No file chosen</p>
       </div>
       <input type="file" id="fileInput" hidden>
+      <div id="jobs" aria-live="polite"></div>
       <div class="mt-4">
         <div class="flex items-center justify-between text-xs mb-1.5">
           <span id="arenaStatus" class="text-zinc-400 font-medium" data-i18n="ready">Ready...</span>
@@ -176,6 +188,7 @@
 </main>
 
 <script src="i18n.js"></script>
+<script src="upload-core.js"></script>
 <script>
 const LANGS=[['en','English'],['darija','الدارجة المغربية'],['ar','العربية'],['fr','Français'],['es','Español'],['pt','Português'],['de','Deutsch'],['it','Italiano'],['tr','Türkçe'],['hi','हिन्दी'],['zh','中文'],['ja','日本語'],['ko','한국어'],['ru','Русский']];
 const $=id=>document.getElementById(id);
@@ -183,7 +196,7 @@ const el=(tag,text)=>{ const e=document.createElement(tag); if(text) e.textConte
 const store={ get:k=>{ try{return localStorage.getItem(k)}catch{return null} }, set:(k,v)=>{ try{localStorage.setItem(k,v)}catch{} } };
 
 let currentLang=store.get('qaisyLang')||store.get('qaisypro-lang'); if(!I18N[currentLang]) currentLang='en';
-let current=null, currentUrls=null, objectUrl=null, zoom=100, angle=0, scrollBefore=0, recorder=null, uploading=false;
+let current=null, currentUrls=null, objectUrl=null, zoom=100, angle=0, scrollBefore=0, recorder=null;
 const t=()=>({...I18N.en,...I18N[currentLang]});
 
 /* ---------- languages ---------- */
@@ -208,6 +221,7 @@ function applyLang(lang){
   // texts written by the script
   $('status').textContent=statusText();
   renderInfo(); renderProjects();
+  if(typeof renderJobs==='function') renderJobs();
   document.querySelectorAll('.links button').forEach(b=>b.textContent='📋 '+t().copy);
 }
 
@@ -239,7 +253,8 @@ function setFile(f){
   current=f; currentUrls=null;
   $('fileName').textContent=f.name; delete $('fileName').dataset.i18n;
   $('result').replaceChildren();
-  if(!uploading){ setProgress(0); say(''); arena('ready'); }
+  if(repickId) reattach(f);
+  else if(!jobs.size){ setProgress(0); say(''); arena('ready'); }
   openViewer();
 }
 
@@ -309,27 +324,6 @@ function linkRow(url){
 }
 async function copy(text){ try{ await navigator.clipboard.writeText(text); say(()=>t().copied); }catch{ say(text); } }
 
-function upload(){
-  if(uploading||!needFile()) return;
-  closePanels();
-  const f=current, fd=new FormData(), x=new XMLHttpRequest();
-  fd.append('file',f);
-  const busy=b=>{ uploading=b; $('uploadBtn').disabled=b; };
-  const fail=msg=>{ busy(false); setProgress(0); say(()=>t().errorPrefix+(typeof msg==='function'?msg():msg)); arena('error'); };
-  busy(true); setProgress(0); say(()=>t().sending+f.name); arena('uploading');
-  x.upload.onprogress=e=>{ if(e.lengthComputable){ const p=Math.round(e.loaded/e.total*100); setProgress(p); if(p===100) arena('processing'); } };
-  x.onerror=()=>fail(()=>t().serverError);
-  x.onload=()=>{
-    let d; try{ d=JSON.parse(x.responseText); }catch{ return fail(()=>t().serverError+' ('+x.status+')'); }
-    if(!d.success) return fail(d.error||x.status);
-    busy(false); setProgress(100);
-    const urls=d.urls.map(u=>encodeURI(u));
-    store.set('qaisypro-projects',JSON.stringify([{name:f.name,urls,date:new Date().toISOString()},...projects()].slice(0,100)));
-    if(current===f){ currentUrls=urls; $('result').replaceChildren(...urls.map(linkRow)); }
-    say(()=>t().uploaded+d.uploaded.join(', ')); arena('done');
-  };
-  x.open('POST','/api/qaisypro'); x.send(fd);
-}
 function doPublish(){
   if(!needFile()) return;
   closePanels();
@@ -396,6 +390,7 @@ function doDelete(){ if(needFile() && confirm(t().confirmDelete)){ closePanels()
 
 applyLang(currentLang);
 </script>
+<script src="upload-ui.js"></script>
 
 <!-- center viewer + fixed back button (added only) -->
 <style>
