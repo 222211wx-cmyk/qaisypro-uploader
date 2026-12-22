@@ -411,5 +411,73 @@ function doDelete(){ if(needFile() && confirm(t().confirmDelete)){ closePanels()
 
 applyLang(currentLang);
 </script>
+
+<!-- center viewer + fixed back button (added only) -->
+<style>
+  .hdr-top{padding-left:56px} /* room for the fixed back button */
+  #fixedBack{position:fixed;top:10px;left:10px;z-index:999999;width:48px;height:48px;padding:0;border:0;border-radius:50%;background:#D4AF37;color:#000;font-size:22px}
+  #centerBox{display:none;position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);width:min(640px,92vw);box-sizing:border-box;padding:8px;background:#111;border:2px solid #D4AF37;border-radius:16px;z-index:999998}
+  body:has(.panel.open) #centerBox{visibility:hidden} /* menus and languages stay usable */
+  #centerHead{display:flex;justify-content:center;align-items:center;gap:8px}
+  #centerHead button{width:40px;height:40px;padding:0;border:0;border-radius:50%;background:#222;color:#fff;font-size:18px}
+  #centerZoom{min-width:48px;font-size:13px}
+  #centerStage{margin-top:8px;max-height:40vh;overflow:auto;background:#000;border-radius:10px;text-align:center}
+  #centerStage video,#centerStage img{display:block;margin:0 auto;max-width:100%;max-height:40vh}
+  #centerStage audio{width:100%}
+  #centerStage a{display:block;padding:20px;color:#D4AF37;overflow-wrap:anywhere}
+  /* the file shows in the center box; the old section keeps its info and action buttons */
+  #viewer .v-head,#viewer #viewerTools,#viewer #viewerStage{display:none !important}
+</style>
+<button id="fixedBack" type="button" aria-label="Back" onclick="var b=document.getElementById('centerBox');if(b)b.style.display='none';var s=document.getElementById('centerStage');if(s)s.innerHTML='';var v=document.getElementById('viewer');if(v)v.classList.remove('open');if(window.history.length>1){window.history.back()}else{window.location.href='/'}">⬅️</button>
+<div id="centerBox" role="dialog" dir="ltr">
+  <div id="centerHead">
+    <button type="button" aria-label="Back" onclick="closeViewer()">⬅️</button>
+    <button type="button" aria-label="Zoom out" onclick="zoomCenter(-25)">➖</button>
+    <span id="centerZoom">100%</span>
+    <button type="button" aria-label="Zoom in" onclick="zoomCenter(25)">➕</button>
+    <button type="button" aria-label="Close" onclick="closeViewer()">✕</button>
+  </div>
+  <div id="centerStage"></div>
+</div>
+<script>
+let centerUrl=null, centerLevel=100, centerWidth=0;
+function hideCenter(){
+  $('centerBox').style.display='none';
+  $('centerStage').replaceChildren();
+  if(centerUrl) URL.revokeObjectURL(centerUrl);
+  centerUrl=null;
+}
+function showCenter(f){
+  hideCenter();
+  centerUrl=URL.createObjectURL(f); centerLevel=100; centerWidth=0;
+  const kind=kindOf(f);
+  let node;
+  if(kind==='video'||kind==='audio'){ node=el(kind); node.controls=true; node.autoplay=true; node.setAttribute('playsinline',''); }
+  else if(kind==='image'){ node=el('img'); node.alt=f.name; }
+  else { node=el('a','📁 '+f.name); node.download=f.name; }
+  if(kind==='file'||kind==='message') node.href=centerUrl; else node.src=centerUrl;
+  $('centerZoom').textContent='100%';
+  $('centerStage').replaceChildren(node);
+  $('centerBox').style.display='block';
+}
+function zoomCenter(step){
+  const m=$('centerStage').querySelector('img,video'); if(!m) return;
+  if(centerLevel===100) centerWidth=m.getBoundingClientRect().width;
+  centerLevel=Math.max(50,Math.min(200,centerLevel+step));
+  const plain=centerLevel===100;
+  m.style.width=plain?'':centerWidth*centerLevel/100+'px';
+  m.style.maxWidth=m.style.maxHeight=plain?'':'none';
+  $('centerZoom').textContent=centerLevel+'%';
+}
+// every way of opening a file (Choose File, +, drop, Tools) goes through openViewer
+const openInPage=openViewer, closeInPage=closeViewer;
+openViewer=function(){
+  if(!current) return;
+  const y=window.scrollY;
+  openInPage(); releaseViewer(); window.scrollTo(0,y);
+  showCenter(current);
+};
+closeViewer=function(){ hideCenter(); closeInPage(); };
+</script>
 </body>
 </html>
