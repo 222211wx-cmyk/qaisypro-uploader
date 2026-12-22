@@ -12,45 +12,50 @@
   .lang-menu.open{display:block}
   .lang-item{padding:12px 16px;cursor:pointer;border-bottom:1px solid #222}
   .lang-item.active{background:#D4AF37;color:#000;font-weight:bold}
-  .lang-item:last-child{border-bottom:0}
   .box{background:#111;padding:15px;border-radius:12px;border:1px solid #222;max-width:500px;margin:15px auto}
   button.upload{background:#D4AF37;color:#000;border:0;padding:12px 18px;border-radius:8px;font-weight:bold;cursor:pointer;width:100%;margin-top:8px;font-size:16px}
+  button.choose{background:#fff;color:#000;border:0;padding:12px 18px;border-radius:8px;font-weight:bold;cursor:pointer;width:100%;margin-top:8px;font-size:16px}
   button:disabled{opacity:.5}
-  input{width:100%;padding:10px;margin:8px 0;border-radius:8px;border:1px solid #333;background:#000;color:#fff;box-sizing:border-box}
   video{width:100%;border-radius:10px;margin-top:10px;display:none}
   .bar{width:100%;height:10px;background:#222;border-radius:5px;overflow:hidden}
   .fill{height:100%;background:#D4AF37;width:0%;transition:width .2s}
   .link{word-break:break-all;color:#D4AF37;font-size:13px}
   .link a{color:#D4AF37}
+  .how{background:#0a0a0a;border:1px dashed #D4AF37;border-radius:10px;padding:12px;margin-top:15px;text-align:left}
 </style>
 </head>
 <body>
-
 <div class="top">
   <div style="width:44px"></div>
   <h1 style="margin:0">QaisyPro</h1>
-  <button class="lang-btn" onclick="toggleLang()" title="Languages">🌐</button>
+  <button class="lang-btn" onclick="toggleLang()">🌐</button>
 </div>
-
 <div id="langMenu" class="lang-menu"></div>
-
 <p data-i18n="subtitle">QaisyPro - TITAN - CROSS TEAM ONE</p>
-
 <div class="box">
   <h3>⚡ Arena-Clips - GDNA-ARENA</h3>
   <p data-i18n="tagline">Take / Paste / Share - Powered by TITAN</p>
   <div class="bar"><div id="arenaBar" class="fill"></div></div>
   <p id="arenaStatus" data-i18n="ready">Ready...</p>
   <p id="arenaPercent">0%</p>
-  <input type="file" id="fileInput" accept="video/*,image/*,.zip">
+  <input type="file" id="fileInput" accept="video/*,image/*,.zip" hidden>
+  <button class="choose" onclick="document.getElementById('fileInput').click()" data-i18n="chooseFile">Choose File</button>
+  <p id="fileName" style="opacity:0.7;font-size:13px" data-i18n="noFile">No file chosen</p>
   <button class="upload" id="uploadBtn" onclick="upload()" data-i18n="uploadBtn">Upload - QAISYPRO</button>
+  <div class="how">
+    <b data-i18n="howTitle">How to use - 3 steps</b>
+    <p style="margin:8px 0;font-size:14px;line-height:1.6">
+      <span data-i18n="step1">1. Choose File - Video / Image / ZIP</span><br>
+      <span data-i18n="step2">2. Click Upload - It goes to TITAN server</span><br>
+      <span data-i18n="step3">3. Copy Link - Share it or use it in your project</span>
+    </p>
+    <p style="font-size:13px;opacity:0.8" data-i18n="howNote">What you get? A link. You can share it on WhatsApp, or paste it in CapCut / Premiere / Arena-Clips as your project file.</p>
+  </div>
   <p id="status"></p>
   <div id="result"></div>
   <video id="preview" controls playsinline></video>
 </div>
-
 <script>
-// ===== 14 Languages - Same as Arena-Clips =====
 const LANGS = [
   { code:'fr', label:'Français' },
   { code:'ar', label:'العربية (الفصحى)' },
@@ -67,57 +72,47 @@ const LANGS = [
   { code:'ko', label:'한국어' },
   { code:'ru', label:'Русский' },
 ];
-
 const T = {
-  en: { subtitle:'QaisyPro - TITAN - CROSS TEAM ONE', tagline:'Take / Paste / Share - Powered by TITAN', ready:'Ready...', uploading:'Uploading...', processing:'Processing on server...', done:'Done - Arena-Clips Ready ✅ Mode: ', selectFile:'Select a file', sending:'Sending to TITAN... ', uploaded:'Uploaded: ', copy:'Copy Link', copied:'Link copied', error:'Error', errorPrefix:'Error: ', serverError:'Server error - Check Railway', uploadBtn:'Upload - QAISYPRO', responseError:'Response error: ' },
-  fr: { subtitle:'QaisyPro - TITAN - CROSS TEAM ONE', tagline:'Prendre / Coller / Partager - Propulsé par TITAN', ready:'Prêt...', uploading:'Téléversement...', processing:'Traitement sur le serveur...', done:'Terminé - Arena-Clips Prêt ✅ Mode: ', selectFile:'Sélectionnez un fichier', sending:'Envoi vers TITAN... ', uploaded:'Téléversé: ', copy:'Copier le lien', copied:'Lien copié', error:'Erreur', errorPrefix:'Erreur: ', serverError:'Erreur serveur - Vérifiez Railway', uploadBtn:'Téléverser - QAISYPRO', responseError:'Erreur de réponse: ' },
-  ar: { subtitle:'QaisyPro - TITAN - CROSS TEAM ONE', tagline:'أخذ / لصق / مشاركة - يعمل بواسطة TITAN', ready:'جاهز...', uploading:'جارٍ الرفع...', processing:'جارٍ المعالجة في الخادم...', done:'تم - Arena-Clips جاهز ✅ الوضع: ', selectFile:'اختر ملفاً', sending:'جارٍ الإرسال إلى TITAN... ', uploaded:'تم الرفع: ', copy:'نسخ الرابط', copied:'تم نسخ الرابط', error:'خطأ', errorPrefix:'خطأ: ', serverError:'خطأ في الخادم - تحقق من Railway', uploadBtn:'رفع - QAISYPRO', responseError:'خطأ في الرد: ' },
-  darija: { subtitle:'QaisyPro - TITAN - CROSS TEAM ONE', tagline:'أخد / لصق / مشاركة - خدام بـ TITAN', ready:'واجد...', uploading:'كيرفع...', processing:'كيكمل فالسيرفر...', done:'سالي - Arena-Clips واجد ✅ Mode: ', selectFile:'ختار ملف', sending:'كيتسيفط لـ TITAN... ', uploaded:'تم الرفع: ', copy:'نسخ الرابط', copied:'تم النسخ', error:'خطأ', errorPrefix:'خطأ: ', serverError:'خطأ فالسيرفر - تأكد من Railway', uploadBtn:'Upload - QAISYPRO', responseError:'خطأ فالرد: ' },
-  es: { subtitle:'QaisyPro - TITAN - CROSS TEAM ONE', tagline:'Tomar / Pegar / Compartir - Impulsado por TITAN', ready:'Listo...', uploading:'Subiendo...', processing:'Procesando en el servidor...', done:'Listo - Arena-Clips Preparado ✅ Modo: ', selectFile:'Selecciona un archivo', sending:'Enviando a TITAN... ', uploaded:'Subido: ', copy:'Copiar enlace', copied:'Enlace copiado', error:'Error', errorPrefix:'Error: ', serverError:'Error del servidor - Revisa Railway', uploadBtn:'Subir - QAISYPRO', responseError:'Error de respuesta: ' },
-  de: { subtitle:'QaisyPro - TITAN - CROSS TEAM ONE', tagline:'Nehmen / Einfügen / Teilen - Powered by TITAN', ready:'Bereit...', uploading:'Hochladen...', processing:'Verarbeitung auf dem Server...', done:'Fertig - Arena-Clips Bereit ✅ Modus: ', selectFile:'Datei auswählen', sending:'Senden an TITAN... ', uploaded:'Hochgeladen: ', copy:'Link kopieren', copied:'Link kopiert', error:'Fehler', errorPrefix:'Fehler: ', serverError:'Serverfehler - Railway prüfen', uploadBtn:'Hochladen - QAISYPRO', responseError:'Antwortfehler: ' },
-  it: { subtitle:'QaisyPro - TITAN - CROSS TEAM ONE', tagline:'Prendi / Incolla / Condividi - Powered by TITAN', ready:'Pronto...', uploading:'Caricamento...', processing:'Elaborazione sul server...', done:'Fatto - Arena-Clips Pronto ✅ Modalità: ', selectFile:'Seleziona un file', sending:'Invio a TITAN... ', uploaded:'Caricato: ', copy:'Copia link', copied:'Link copiato', error:'Errore', errorPrefix:'Errore: ', serverError:'Errore server - Controlla Railway', uploadBtn:'Carica - QAISYPRO', responseError:'Errore di risposta: ' },
-  pt: { subtitle:'QaisyPro - TITAN - CROSS TEAM ONE', tagline:'Pegar / Colar / Compartilhar - Powered by TITAN', ready:'Pronto...', uploading:'Enviando...', processing:'Processando no servidor...', done:'Pronto - Arena-Clips Pronto ✅ Modo: ', selectFile:'Selecione um arquivo', sending:'Enviando para TITAN... ', uploaded:'Enviado: ', copy:'Copiar link', copied:'Link copiado', error:'Erro', errorPrefix:'Erro: ', serverError:'Erro no servidor - Verifique Railway', uploadBtn:'Enviar - QAISYPRO', responseError:'Erro de resposta: ' },
-  tr: { subtitle:'QaisyPro - TITAN - CROSS TEAM ONE', tagline:'Al / Yapıştır / Paylaş - TITAN ile çalışıyor', ready:'Hazır...', uploading:'Yükleniyor...', processing:'Sunucuda işleniyor...', done:'Bitti - Arena-Clips Hazır ✅ Mod: ', selectFile:'Dosya seç', sending:'TITAN\'a gönderiliyor... ', uploaded:'Yüklendi: ', copy:'Bağlantıyı kopyala', copied:'Bağlantı kopyalandı', error:'Hata', errorPrefix:'Hata: ', serverError:'Sunucu hatası - Railway\'i kontrol et', uploadBtn:'Yükle - QAISYPRO', responseError:'Yanıt hatası: ' },
-  hi: { subtitle:'QaisyPro - TITAN - CROSS TEAM ONE', tagline:'लें / चिपकाएं / साझा करें - TITAN द्वारा संचालित', ready:'तैयार...', uploading:'अपलोड हो रहा है...', processing:'सर्वर पर प्रसंस्करण...', done:'हो गया - Arena-Clips तैयार ✅ मोड: ', selectFile:'फ़ाइल चुनें', sending:'TITAN को भेजा जा रहा है... ', uploaded:'अपलोड हुआ: ', copy:'लिंक कॉपी करें', copied:'लिंक कॉपी हो गया', error:'त्रुटि', errorPrefix:'त्रुटि: ', serverError:'सर्वर त्रुटि - Railway जांचें', uploadBtn:'अपलोड - QAISYPRO', responseError:'प्रतिक्रिया त्रुटि: ' },
-  zh: { subtitle:'QaisyPro - TITAN - CROSS TEAM ONE', tagline:'拍摄 / 粘贴 / 分享 - 由 TITAN 驱动', ready:'就绪...', uploading:'上传中...', processing:'服务器处理中...', done:'完成 - Arena-Clips 就绪 ✅ 模式: ', selectFile:'选择文件', sending:'正在发送到 TITAN... ', uploaded:'已上传: ', copy:'复制链接', copied:'链接已复制', error:'错误', errorPrefix:'错误: ', serverError:'服务器错误 - 检查 Railway', uploadBtn:'上传 - QAISYPRO', responseError:'响应错误: ' },
-  ja: { subtitle:'QaisyPro - TITAN - CROSS TEAM ONE', tagline:'撮る / 貼る / 共有 - TITAN 搭載', ready:'準備完了...', uploading:'アップロード中...', processing:'サーバーで処理中...', done:'完了 - Arena-Clips 準備完了 ✅ モード: ', selectFile:'ファイルを選択', sending:'TITAN に送信中... ', uploaded:'アップロード済み: ', copy:'リンクをコピー', copied:'リンクをコピーしました', error:'エラー', errorPrefix:'エラー: ', serverError:'サーバーエラー - Railway を確認', uploadBtn:'アップロード - QAISYPRO', responseError:'応答エラー: ' },
-  ko: { subtitle:'QaisyPro - TITAN - CROSS TEAM ONE', tagline:'찍기 / 붙여넣기 / 공유 - TITAN 기반', ready:'준비...', uploading:'업로드 중...', processing:'서버에서 처리 중...', done:'완료 - Arena-Clips 준비 ✅ 모드: ', selectFile:'파일 선택', sending:'TITAN으로 보내는 중... ', uploaded:'업로드됨: ', copy:'링크 복사', copied:'링크 복사됨', error:'오류', errorPrefix:'오류: ', serverError:'서버 오류 - Railway 확인', uploadBtn:'업로드 - QAISYPRO', responseError:'응답 오류: ' },
-  ru: { subtitle:'QaisyPro - TITAN - CROSS TEAM ONE', tagline:'Взять / Вставить / Поделиться - На базе TITAN', ready:'Готово...', uploading:'Загрузка...', processing:'Обработка на сервере...', done:'Готово - Arena-Clips готов ✅ Режим: ', selectFile:'Выберите файл', sending:'Отправка в TITAN... ', uploaded:'Загружено: ', copy:'Копировать ссылку', copied:'Ссылка скопирована', error:'Ошибка', errorPrefix:'Ошибка: ', serverError:'Ошибка сервера - Проверьте Railway', uploadBtn:'Загрузить - QAISYPRO', responseError:'Ошибка ответа: ' },
+  en: { subtitle:'QaisyPro - TITAN - CROSS TEAM ONE', tagline:'Take / Paste / Share - Powered by TITAN', ready:'Ready...', uploading:'Uploading...', processing:'Processing on server...', done:'Done - Arena-Clips Ready ✅ Mode: ', selectFile:'Select a file', sending:'Sending to TITAN... ', uploaded:'Uploaded: ', copy:'Copy Link', copied:'Link copied', error:'Error', errorPrefix:'Error: ', serverError:'Server error - Check Railway', uploadBtn:'Upload - QAISYPRO', chooseFile:'Choose File', noFile:'No file chosen', responseError:'Response error: ', howTitle:'How to use - 3 steps', step1:'1. Choose File - Video / Image / ZIP', step2:'2. Click Upload - It goes to TITAN server', step3:'3. Copy Link - Share it or use it in your project', howNote:'What you get? A link. You can share it on WhatsApp, or paste it in CapCut / Premiere / Arena-Clips as your project file.', open:'Open Link', download:'Download', afterNote:'This link is your project file. Share it or download it.' },
+  fr: { subtitle:'QaisyPro - TITAN - CROSS TEAM ONE', tagline:'Prendre / Coller / Partager - Propulsé par TITAN', ready:'Prêt...', uploading:'Téléversement...', processing:'Traitement sur le serveur...', done:'Terminé - Arena-Clips Prêt ✅ Mode: ', selectFile:'Sélectionnez un fichier', sending:'Envoi vers TITAN... ', uploaded:'Téléversé: ', copy:'Copier le lien', copied:'Lien copié', error:'Erreur', errorPrefix:'Erreur: ', serverError:'Erreur serveur - Vérifiez Railway', uploadBtn:'Téléverser - QAISYPRO', chooseFile:'Choisir un fichier', noFile:'Aucun fichier choisi', responseError:'Erreur de réponse: ', howTitle:'Comment utiliser - 3 étapes', step1:'1. Choisir un fichier - Vidéo / Image / ZIP', step2:'2. Cliquez sur Téléverser - Il va sur le serveur TITAN', step3:'3. Copier le lien - Partagez-le ou utilisez-le dans votre projet', howNote:'Qu’est-ce que vous obtenez ? Un lien. Vous pouvez le partager sur WhatsApp, ou le coller dans CapCut / Premiere / Arena-Clips.', open:'Ouvrir le lien', download:'Télécharger', afterNote:'Ce lien est votre fichier projet. Partagez-le ou téléchargez-le.' },
+  ar: { subtitle:'QaisyPro - TITAN - CROSS TEAM ONE', tagline:'أخذ / لصق / مشاركة - يعمل بواسطة TITAN', ready:'جاهز...', uploading:'جارٍ الرفع...', processing:'جارٍ المعالجة في الخادم...', done:'تم - Arena-Clips جاهز ✅ الوضع: ', selectFile:'اختر ملفاً', sending:'جارٍ الإرسال إلى TITAN... ', uploaded:'تم الرفع: ', copy:'نسخ الرابط', copied:'تم نسخ الرابط', error:'خطأ', errorPrefix:'خطأ: ', serverError:'خطأ في الخادم - تحقق من Railway', uploadBtn:'رفع - QAISYPRO', chooseFile:'اختيار ملف', noFile:'لم يتم اختيار أي ملف', responseError:'خطأ في الرد: ', howTitle:'كيف تستخدم - 3 خطوات', step1:'1. اختر ملفاً - فيديو / صورة / ZIP', step2:'2. اضغط رفع - يذهب إلى خادم TITAN', step3:'3. انسخ الرابط - شاركه أو استخدمه في مشروعك', howNote:'ماذا ستحصل؟ رابط. يمكنك مشاركته على واتساب، أو لصقه في CapCut / Premiere / Arena-Clips.', open:'فتح الرابط', download:'تحميل', afterNote:'هذا الرابط هو ملف مشروعك. شاركه أو حمّله.' },
+  darija: { subtitle:'QaisyPro - TITAN - CROSS TEAM ONE', tagline:'أخد / لصق / مشاركة - خدام بـ TITAN', ready:'واجد...', uploading:'كيرفع...', processing:'كيكمل فالسيرفر...', done:'سالي - Arena-Clips واجد ✅ Mode: ', selectFile:'ختار ملف', sending:'كيتسيفط لـ TITAN... ', uploaded:'تم الرفع: ', copy:'نسخ الرابط', copied:'تم النسخ', error:'خطأ', errorPrefix:'خطأ: ', serverError:'خطأ فالسيرفر - تأكد من Railway', uploadBtn:'Upload - QAISYPRO', chooseFile:'ختار ملف', noFile:'ما ختاريتي والو', responseError:'خطأ فالرد: ', howTitle:'كيفاش تخدم - 3 خطوات', step1:'1. ختار ملف - فيديو / تصويرة / ZIP', step2:'2. كليكي Upload - كيطلع للسيرفر TITAN', step3:'3. نسخ الرابط - صيفطو ولا خدم بيه في بروجي', howNote:'شنو غادي تاخد؟ رابط. تقدر تصيفطو في واتساب، ولا تحطو في CapCut / Premiere / Arena-Clips.', open:'حل الرابط', download:'تليشارجي', afterNote:'هاد الرابط هو البروجي ديالك. صيفطو ولا تليشارجيه.' },
+  es: { subtitle:'QaisyPro - TITAN - CROSS TEAM ONE', tagline:'Tomar / Pegar / Compartir - Impulsado por TITAN', ready:'Listo...', uploading:'Subiendo...', processing:'Procesando en el servidor...', done:'Listo - Arena-Clips Preparado ✅ Modo: ', selectFile:'Selecciona un archivo', sending:'Enviando a TITAN... ', uploaded:'Subido: ', copy:'Copiar enlace', copied:'Enlace copiado', error:'Error', errorPrefix:'Error: ', serverError:'Error del servidor - Revisa Railway', uploadBtn:'Subir - QAISYPRO', chooseFile:'Elegir archivo', noFile:'Ningún archivo seleccionado', responseError:'Error de respuesta: ', howTitle:'Cómo usar - 3 pasos', step1:'1. Elegir archivo - Video / Imagen / ZIP', step2:'2. Haz clic en Subir - Va al servidor TITAN', step3:'3. Copiar enlace - Compártelo o úsalo en tu proyecto', howNote:'¿Qué obtienes? Un enlace. Puedes compartirlo en WhatsApp, o pegarlo en CapCut / Premiere / Arena-Clips.', open:'Abrir enlace', download:'Descargar', afterNote:'Este enlace es tu archivo de proyecto. Compártelo o descárgalo.' },
+  de: { subtitle:'QaisyPro - TITAN - CROSS TEAM ONE', tagline:'Nehmen / Einfügen / Teilen - Powered by TITAN', ready:'Bereit...', uploading:'Hochladen...', processing:'Verarbeitung auf dem Server...', done:'Fertig - Arena-Clips Bereit ✅ Modus: ', selectFile:'Datei auswählen', sending:'Senden an TITAN... ', uploaded:'Hochgeladen: ', copy:'Link kopieren', copied:'Link kopiert', error:'Fehler', errorPrefix:'Fehler: ', serverError:'Serverfehler - Railway prüfen', uploadBtn:'Hochladen - QAISYPRO', chooseFile:'Datei wählen', noFile:'Keine Datei gewählt', responseError:'Antwortfehler: ', howTitle:'So geht es - 3 Schritte', step1:'1. Datei wählen - Video / Bild / ZIP', step2:'2. Hochladen klicken - Geht auf TITAN Server', step3:'3. Link kopieren - Teilen oder im Projekt nutzen', howNote:'Was bekommst du? Einen Link. Teile ihn auf WhatsApp oder füge ihn in CapCut / Premiere / Arena-Clips ein.', open:'Link öffnen', download:'Herunterladen', afterNote:'Dieser Link ist deine Projektdatei. Teile oder lade sie herunter.' },
+  it: { subtitle:'QaisyPro - TITAN - CROSS TEAM ONE', tagline:'Prendi / Incolla / Condividi - Powered by TITAN', ready:'Pronto...', uploading:'Caricamento...', processing:'Elaborazione sul server...', done:'Fatto - Arena-Clips Pronto ✅ Modalità: ', selectFile:'Seleziona un file', sending:'Invio a TITAN... ', uploaded:'Caricato: ', copy:'Copia link', copied:'Link copiato', error:'Errore', errorPrefix:'Errore: ', serverError:'Errore server - Controlla Railway', uploadBtn:'Carica - QAISYPRO', chooseFile:'Scegli file', noFile:'Nessun file selezionato', responseError:'Errore di risposta: ', howTitle:'Come usare - 3 passi', step1:'1. Scegli file - Video / Immagine / ZIP', step2:'2. Clicca Carica - Va sul server TITAN', step3:'3. Copia link - Condividilo o usalo nel tuo progetto', howNote:'Cosa ottieni? Un link. Puoi condividerlo su WhatsApp o incollarlo in CapCut / Premiere / Arena-Clips.', open:'Apri link', download:'Scarica', afterNote:'Questo link è il tuo file di progetto. Condividilo o scaricalo.' },
+  pt: { subtitle:'QaisyPro - TITAN - CROSS TEAM ONE', tagline:'Pegar / Colar / Compartilhar - Powered by TITAN', ready:'Pronto...', uploading:'Enviando...', processing:'Processando no servidor...', done:'Pronto - Arena-Clips Pronto ✅ Modo: ', selectFile:'Selecione um arquivo', sending:'Enviando para TITAN... ', uploaded:'Enviado: ', copy:'Copiar link', copied:'Link copiado', error:'Erro', errorPrefix:'Erro: ', serverError:'Erro no servidor - Verifique Railway', uploadBtn:'Enviar - QAISYPRO', chooseFile:'Escolher arquivo', noFile:'Nenhum arquivo escolhido', responseError:'Erro de resposta: ', howTitle:'Como usar - 3 passos', step1:'1. Escolher arquivo - Vídeo / Imagem / ZIP', step2:'2. Clique em Enviar - Vai para o servidor TITAN', step3:'3. Copiar link - Compartilhe ou use no seu projeto', howNote:'O que você ganha? Um link. Compartilhe no WhatsApp ou cole no CapCut / Premiere / Arena-Clips.', open:'Abrir link', download:'Baixar', afterNote:'Este link é seu arquivo de projeto. Compartilhe ou baixe.' },
+  tr: { subtitle:'QaisyPro - TITAN - CROSS TEAM ONE', tagline:'Al / Yapıştır / Paylaş - TITAN ile çalışıyor', ready:'Hazır...', uploading:'Yükleniyor...', processing:'Sunucuda işleniyor...', done:'Bitti - Arena-Clips Hazır ✅ Mod: ', selectFile:'Dosya seç', sending:'TITAN\'a gönderiliyor... ', uploaded:'Yüklendi: ', copy:'Bağlantıyı kopyala', copied:'Bağlantı kopyalandı', error:'Hata', errorPrefix:'Hata: ', serverError:'Sunucu hatası - Railway\'i kontrol et', uploadBtn:'Yükle - QAISYPRO', chooseFile:'Dosya Seç', noFile:'Dosya seçilmedi', responseError:'Yanıt hatası: ', howTitle:'Nasıl kullanılır - 3 adım', step1:'1. Dosya Seç - Video / Resim / ZIP', step2:'2. Yükle\'ye tıkla - TITAN sunucusuna gider', step3:'3. Bağlantıyı kopyala - Paylaş veya projende kullan', howNote:'Ne alıyorsun? Bir bağlantı. WhatsApp\'ta paylaşabilir veya CapCut / Premiere / Arena-Clips\'e yapıştırabilirsin.', open:'Bağlantıyı aç', download:'İndir', afterNote:'Bu bağlantı proje dosyan. Paylaş veya indir.' },
+  hi: { subtitle:'QaisyPro - TITAN - CROSS TEAM ONE', tagline:'लें / चिपकाएं / साझा करें - TITAN द्वारा संचालित', ready:'तैयार...', uploading:'अपलोड हो रहा है...', processing:'सर्वर पर प्रसंस्करण...', done:'हो गया - Arena-Clips तैयार ✅ मोड: ', selectFile:'फ़ाइल चुनें', sending:'TITAN को भेजा जा रहा है... ', uploaded:'अपलोड हुआ: ', copy:'लिंक कॉपी करें', copied:'लिंक कॉपी हो गया', error:'त्रुटि', errorPrefix:'त्रुटि: ', serverError:'सर्वर त्रुटि - Railway जांचें', uploadBtn:'अपलोड - QAISYPRO', chooseFile:'फ़ाइल चुनें', noFile:'कोई फ़ाइल नहीं चुनी गई', responseError:'प्रतिक्रिया त्रुटि: ', howTitle:'कैसे उपयोग करें - 3 चरण', step1:'1. फ़ाइल चुनें - वीडियो / छवि / ZIP', step2:'2. अपलोड पर क्लिक करें - TITAN सर्वर पर जाता है', step3:'3. लिंक कॉपी करें - साझा करें या अपने प्रोजेक्ट में उपयोग करें', howNote:'आपको क्या मिलेगा? एक लिंक। आप इसे WhatsApp पर साझा कर सकते हैं, या CapCut / Premiere / Arena-Clips में पेस्ट कर सकते हैं।', open:'लिंक खोलें', download:'डाउनलोड', afterNote:'यह लिंक आपकी प्रोजेक्ट फ़ाइल है। साझा करें या डाउनलोड करें।' },
+  zh: { subtitle:'QaisyPro - TITAN - CROSS TEAM ONE', tagline:'拍摄 / 粘贴 / 分享 - 由 TITAN 驱动', ready:'就绪...', uploading:'上传中...', processing:'服务器处理中...', done:'完成 - Arena-Clips 就绪 ✅ 模式: ', selectFile:'选择文件', sending:'正在发送到 TITAN... ', uploaded:'已上传: ', copy:'复制链接', copied:'链接已复制', error:'错误', errorPrefix:'错误: ', serverError:'服务器错误 - 检查 Railway', uploadBtn:'上传 - QAISYPRO', chooseFile:'选择文件', noFile:'未选择文件', responseError:'响应错误: ', howTitle:'如何使用 - 3 步', step1:'1. 选择文件 - 视频 / 图片 / ZIP', step2:'2. 点击上传 - 发送到 TITAN 服务器', step3:'3. 复制链接 - 分享或在项目中使用', howNote:'你会得到什么？一个链接。你可以在 WhatsApp 上分享，或粘贴到 CapCut / Premiere / Arena-Clips。', open:'打开链接', download:'下载', afterNote:'此链接就是你的项目文件。分享或下载。' },
+  ja: { subtitle:'QaisyPro - TITAN - CROSS TEAM ONE', tagline:'撮る / 貼る / 共有 - TITAN 搭載', ready:'準備完了...', uploading:'アップロード中...', processing:'サーバーで処理中...', done:'完了 - Arena-Clips 準備完了 ✅ モード: ', selectFile:'ファイルを選択', sending:'TITAN に送信中... ', uploaded:'アップロード済み: ', copy:'リンクをコピー', copied:'リンクをコピーしました', error:'エラー', errorPrefix:'エラー: ', serverError:'サーバーエラー - Railway を確認', uploadBtn:'アップロード - QAISYPRO', chooseFile:'ファイルを選択', noFile:'ファイルが選択されていません', responseError:'応答エラー: ', howTitle:'使い方 - 3 ステップ', step1:'1. ファイルを選択 - ビデオ / 画像 / ZIP', step2:'2. アップロードをクリック - TITAN サーバーへ', step3:'3. リンクをコピー - 共有またはプロジェクトで使用', howNote:'何が得られますか？リンクです。WhatsApp で共有したり、CapCut / Premiere / Arena-Clips に貼り付けできます。', open:'リンクを開く', download:'ダウンロード', afterNote:'このリンクがプロジェクトファイルです。共有またはダウンロードしてください。' },
+  ko: { subtitle:'QaisyPro - TITAN - CROSS TEAM ONE', tagline:'찍기 / 붙여넣기 / 공유 - TITAN 기반', ready:'준비...', uploading:'업로드 중...', processing:'서버에서 처리 중...', done:'완료 - Arena-Clips 준비 ✅ 모드: ', selectFile:'파일 선택', sending:'TITAN으로 보내는 중... ', uploaded:'업로드됨: ', copy:'링크 복사', copied:'링크 복사됨', error:'오류', errorPrefix:'오류: ', serverError:'서버 오류 - Railway 확인', uploadBtn:'업로드 - QAISYPRO', chooseFile:'파일 선택', noFile:'선택된 파일 없음', responseError:'응답 오류: ', howTitle:'사용법 - 3 단계', step1:'1. 파일 선택 - 비디오 / 이미지 / ZIP', step2:'2. 업로드 클릭 - TITAN 서버로 전송', step3:'3. 링크 복사 - 공유하거나 프로젝트에 사용', howNote:'무엇을 얻나요? 링크입니다. WhatsApp에서 공유하거나 CapCut / Premiere / Arena-Clips에 붙여넣으세요.', open:'링크 열기', download:'다운로드', afterNote:'이 링크가 프로젝트 파일입니다. 공유하거나 다운로드하세요.' },
+  ru: { subtitle:'QaisyPro - TITAN - CROSS TEAM ONE', tagline:'Взять / Вставить / Поделиться - На базе TITAN', ready:'Готово...', uploading:'Загрузка...', processing:'Обработка на сервере...', done:'Готово - Arena-Clips готов ✅ Режим: ', selectFile:'Выберите файл', sending:'Отправка в TITAN... ', uploaded:'Загружено: ', copy:'Копировать ссылку', copied:'Ссылка скопирована', error:'Ошибка', errorPrefix:'Ошибка: ', serverError:'Ошибка сервера - Проверьте Railway', uploadBtn:'Загрузить - QAISYPRO', chooseFile:'Выбрать файл', noFile:'Файл не выбран', responseError:'Ошибка ответа: ', howTitle:'Как пользоваться - 3 шага', step1:'1. Выбрать файл - Видео / Изображение / ZIP', step2:'2. Нажать Загрузить - Отправка на сервер TITAN', step3:'3. Копировать ссылку - Поделиться или использовать в проекте', howNote:'Что вы получите? Ссылку. Поделитесь в WhatsApp или вставьте в CapCut / Premiere / Arena-Clips.', open:'Открыть ссылку', download:'Скачать', afterNote:'Эта ссылка - ваш файл проекта. Поделитесь или скачайте.' },
 };
-
 let currentLang = localStorage.getItem('qaisypro-lang') || 'en';
-
 function getT(){ return T[currentLang] || T.en; }
-
 function applyLang(){
   const t = getT();
   document.querySelectorAll('[data-i18n]').forEach(el=>{
     const key = el.getAttribute('data-i18n');
-    if(t[key]) el.textContent = t[key];
+    if(t[key] && el.id !== 'fileName') el.textContent = t[key];
+    if(el.id === 'fileName' && !document.getElementById('fileInput').files[0]) el.textContent = t[key];
   });
   document.documentElement.lang = currentLang === 'darija' ? 'ar' : currentLang;
   document.documentElement.dir = (currentLang === 'ar' || currentLang === 'darija') ? 'rtl' : 'ltr';
   localStorage.setItem('qaisypro-lang', currentLang);
   renderLangMenu();
 }
-
 function renderLangMenu(){
   const menu = document.getElementById('langMenu');
   menu.innerHTML = LANGS.map(l=>`<div class="lang-item ${l.code===currentLang?'active':''}" onclick="setLang('${l.code}')">${l.code===currentLang?'✓ ':''}${l.label}</div>`).join('');
 }
-
-function toggleLang(){
-  document.getElementById('langMenu').classList.toggle('open');
-}
-
-function setLang(code){
-  currentLang = code;
-  applyLang();
-  document.getElementById('langMenu').classList.remove('open');
-}
-
+function toggleLang(){ document.getElementById('langMenu').classList.toggle('open'); }
+function setLang(code){ currentLang = code; applyLang(); document.getElementById('langMenu').classList.remove('open'); }
 applyLang();
-
+document.getElementById('fileInput').onchange = () => {
+  const f = document.getElementById('fileInput').files[0];
+  if(f) document.getElementById('fileName').textContent = f.name;
+};
 async function upload(){
   const t = getT();
   const input = document.getElementById('fileInput');
@@ -129,52 +124,20 @@ async function upload(){
   const btn = document.getElementById('uploadBtn');
   const result = document.getElementById('result');
   if(!f){ status.textContent = t.selectFile; return; }
-  if(f.type.startsWith('video/')){
-    const v = document.getElementById('preview');
-    v.src = URL.createObjectURL(f);
-    v.style.display='block';
-  }
-  btn.disabled = true;
-  result.innerHTML = '';
-  bar.style.width = '0%';
-  percent.textContent = '0%';
-  arenaStatus.textContent = t.uploading;
-  status.textContent = t.sending + f.name;
-  const fd = new FormData();
-  fd.append('file', f);
-  const xhr = new XMLHttpRequest();
-  xhr.open('POST', '/api/qaisypro', true);
-  xhr.upload.onprogress = (e)=>{
-    if(e.lengthComputable){
-      const p = Math.round(e.loaded / e.total * 100);
-      bar.style.width = p + '%';
-      percent.textContent = p + '%';
-      arenaStatus.textContent = p < 100 ? t.uploading + ' ' + p + '%' : t.processing;
-    }
-  };
-  xhr.onload = ()=>{
-    btn.disabled = false;
-    try{
-      const data = JSON.parse(xhr.responseText);
-      if(data.success){
-        bar.style.width = '100%';
-        percent.textContent = '100%';
-        arenaStatus.textContent = t.done + data.mode;
-        status.textContent = t.uploaded + data.uploaded.join(', ');
-        if(data.urls && data.urls.length){
-          result.innerHTML = data.urls.map(u=>`<p class="link"><a href="${u}" target="_blank">${u}</a><br><button onclick="navigator.clipboard.writeText('${u}');alert('${t.copied}')">${t.copy}</button></p>`).join('');
-        }
-      } else {
-        arenaStatus.textContent = t.error;
-        status.textContent = t.errorPrefix + data.error;
-      }
-    }catch(err){ status.textContent = t.responseError + xhr.responseText; }
-  };
-  xhr.onerror = ()=>{
-    btn.disabled = false;
-    status.textContent = t.serverError;
-    arenaStatus.textContent = t.error;
-  };
+  if(f.type.startsWith('video/')){ const v = document.getElementById('preview'); v.src = URL.createObjectURL(f); v.style.display='block'; }
+  btn.disabled = true; result.innerHTML = ''; bar.style.width = '0%'; percent.textContent = '0%';
+  arenaStatus.textContent = t.uploading; status.textContent = t.sending + f.name;
+  const fd = new FormData(); fd.append('file', f);
+  const xhr = new XMLHttpRequest(); xhr.open('POST', '/api/qaisypro', true);
+  xhr.upload.onprogress = (e)=>{ if(e.lengthComputable){ const p = Math.round(e.loaded / e.total * 100); bar.style.width = p + '%'; percent.textContent = p + '%'; arenaStatus.textContent = p < 100 ? t.uploading + ' ' + p + '%' : t.processing; } };
+  xhr.onload = ()=>{ btn.disabled = false; try{ const data = JSON.parse(xhr.responseText); if(data.success){ bar.style.width = '100%'; percent.textContent = '100%'; arenaStatus.textContent = t.done + data.mode; status.textContent = t.uploaded + data.uploaded.join(', '); if(data.urls && data.urls.length){ result.innerHTML = data.urls.map(u=>`
+  <p class="link"><a href="${u}" target="_blank">${u}</a></p>
+  <button onclick="navigator.clipboard.writeText('${u}');alert('${t.copied}')" style="background:#D4AF37;color:#000;border:0;padding:10px;border-radius:8px;font-weight:bold;width:100%;margin-top:5px">📋 ${t.copy}</button>
+  <button onclick="window.open('${u}','_blank')" style="background:#fff;color:#000;border:0;padding:10px;border-radius:8px;font-weight:bold;width:100%;margin-top:5px">👁️ ${t.open}</button>
+  <a href="${u}" download style="display:block;background:#222;color:#fff;padding:10px;border-radius:8px;font-weight:bold;text-decoration:none;margin-top:5px;text-align:center">⬇️ ${t.download}</a>
+  <p style="font-size:13px;opacity:0.8">${t.afterNote}</p>
+`).join(''); } } else { arenaStatus.textContent = t.error; status.textContent = t.errorPrefix + data.error; } }catch(err){ status.textContent = t.responseError + xhr.responseText; } };
+  xhr.onerror = ()=>{ btn.disabled = false; status.textContent = t.serverError; arenaStatus.textContent = t.error; };
   xhr.send(fd);
 }
 </script>
