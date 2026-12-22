@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="ar">
+<html lang="en">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Qaisypro - Arena-Clips</title>
+<title>QaisyPro - TITAN - Arena-Clips</title>
 <style>
   body{background:#000;color:#fff;font-family:sans-serif;text-align:center;padding:20px;margin:0}
   .box{background:#111;padding:15px;border-radius:12px;border:1px solid #222;max-width:500px;margin:15px auto}
@@ -18,20 +18,16 @@
 </style>
 </head>
 <body>
-<h1>Qaisypro</h1>
-<p>Qaisypro — الوحش</p>
-
+<h1>QaisyPro</h1>
+<p>QaisyPro - TITAN - CROSS TEAM ONE</p>
 <div class="box">
   <h3>⚡ Arena-Clips - GDNA-ARENA</h3>
-  <p>أخد / لصق / مشاركة - خدام بالوحش</p>
-
+  <p>Take / Paste / Share - Powered by TITAN</p>
   <div class="bar"><div id="arenaBar" class="fill"></div></div>
-  <p id="arenaStatus">جاهز...</p>
+  <p id="arenaStatus">Ready...</p>
   <p id="arenaPercent">0%</p>
-
   <input type="file" id="fileInput" accept="video/*,image/*,.zip">
   <button id="uploadBtn" onclick="upload()">Upload - QAISYPRO</button>
-
   <p id="status"></p>
   <div id="result"></div>
   <video id="preview" controls playsinline></video>
@@ -47,10 +43,9 @@ async function upload(){
   const arenaStatus = document.getElementById('arenaStatus');
   const btn = document.getElementById('uploadBtn');
   const result = document.getElementById('result');
+  if(!f){ status.textContent='Select a file'; return; }
 
-  if(!f){ status.textContent='ختار ملف'; return; }
-
-  // Preview - بحال TikTok
+  // Preview - Like TikTok
   if(f.type.startsWith('video/')){
     const v = document.getElementById('preview');
     v.src = URL.createObjectURL(f);
@@ -61,24 +56,21 @@ async function upload(){
   result.innerHTML = '';
   bar.style.width = '0%';
   percent.textContent = '0%';
-  arenaStatus.textContent = 'كيرفع...';
-  status.textContent = 'كيتسيفط للوحش... ' + f.name;
+  arenaStatus.textContent = 'Uploading...';
+  status.textContent = 'Sending to TITAN... ' + f.name;
 
   const fd = new FormData();
   fd.append('file', f);
-
   const xhr = new XMLHttpRequest();
   xhr.open('POST', '/api/qaisypro', true);
-
   xhr.upload.onprogress = (e)=>{
     if(e.lengthComputable){
       const p = Math.round(e.loaded / e.total * 100);
       bar.style.width = p + '%';
       percent.textContent = p + '%';
-      arenaStatus.textContent = p < 100 ? 'كيرفع... ' + p + '%' : 'كيكمل فالسيرفر...';
+      arenaStatus.textContent = p < 100 ? 'Uploading... ' + p + '%' : 'Processing on server...';
     }
   };
-
   xhr.onload = ()=>{
     btn.disabled = false;
     try{
@@ -86,26 +78,22 @@ async function upload(){
       if(data.success){
         bar.style.width = '100%';
         percent.textContent = '100%';
-        arenaStatus.textContent = 'سالي - Arena-Clips واجد ✅ Mode: ' + data.mode;
-        status.textContent = 'تم الرفع: ' + data.uploaded.join(', ');
+        arenaStatus.textContent = 'Done - Arena-Clips Ready ✅ Mode: ' + data.mode;
+        status.textContent = 'Uploaded: ' + data.uploaded.join(', ');
         if(data.urls && data.urls.length){
-          result.innerHTML = data.urls.map(u=>`<p class="link"><a href="${u}" target="_blank">${u}</a><br><button onclick="navigator.clipboard.writeText('${u}');alert('تم النسخ')">نسخ الرابط</button></p>`).join('');
+          result.innerHTML = data.urls.map(u=>`<p class="link"><a href="${u}" target="_blank">${u}</a><br><button onclick="navigator.clipboard.writeText('${u}');alert('Link copied')">Copy Link</button></p>`).join('');
         }
       } else {
-        arenaStatus.textContent = 'خطأ';
-        status.textContent = 'خطأ: ' + data.error;
+        arenaStatus.textContent = 'Error';
+        status.textContent = 'Error: ' + data.error;
       }
-    }catch(err){
-      status.textContent = 'خطأ فالرد: ' + xhr.responseText;
-    }
+    }catch(err){ status.textContent = 'Response error: ' + xhr.responseText; }
   };
-
   xhr.onerror = ()=>{
     btn.disabled = false;
-    status.textContent = 'خطأ في السيرفر - تأكدي من Railway';
-    arenaStatus.textContent = 'خطأ';
+    status.textContent = 'Server error - Check Railway';
+    arenaStatus.textContent = 'Error';
   };
-
   xhr.send(fd);
 }
 </script>
