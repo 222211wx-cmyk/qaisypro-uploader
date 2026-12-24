@@ -18,6 +18,15 @@ function backup(j) {
 }
 const dropBackup = (id) => { try { localStorage.removeItem(BACKUP + id); } catch {} };
 
+// When TITAN runs inside the gdnaarena.app publish form, hand it the video links.
+// The fixed target origin means no other embedding page can read them.
+function notifyParentPlatform(j) {
+  if (window.parent === window) return;
+  const urls = j.result.urls.filter((u) => /\.(mp4|mov|webm|m4v)$/i.test(u));
+  if (!urls.length) return;
+  window.parent.postMessage({ type: 'TITAN_UPLOAD_COMPLETE', uploadId: j.id, fileName: j.name, urls }, 'https://gdnaarena.app');
+}
+
 function finished(j) {
   const urls = j.result.urls; // already encoded by the server
   if (!projects().some((p) => p.urls[0] === urls[0])) {
@@ -28,6 +37,7 @@ function finished(j) {
   say(() => (j.result.qualityFailed ? t().qFailed + ' ' : '') + t().uploaded + j.result.uploaded.join(', '));
   setProgress(100); arena('done');
   $('resultBox').scrollIntoView({ block: 'center' });
+  notifyParentPlatform(j);
 }
 
 QU.onchange = (j) => {
