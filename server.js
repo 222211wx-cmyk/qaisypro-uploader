@@ -74,7 +74,7 @@ const typeOf = (name) => TYPES[path.extname(name).slice(1).toLowerCase()] || 'ap
 // names with spaces, #, ? or Arabic letters must still give a link that can be copied and opened
 const linkFor = (stamp, name) => `${CDN_URL}/qaisypro/${stamp}-${name.split('/').map(encodeURIComponent).join('/')}`;
 
-// Optional 1080p / 720p copy. The number is the short side, so portrait video works too; never upscales.
+// Optional 1080p / 720p / 480p copy. The number is the short side, so portrait video works too; never upscales.
 let transcodeQueue = Promise.resolve();
 function transcode(input, output, side) {
   const run = () => new Promise((resolve, reject) => {
@@ -198,7 +198,7 @@ async function publish(dir, { teamLink = 'hassania', fileName = 'clip.mp4', icon
       }
     } else {
       let source = finalPath;
-      const side = { '1080p': 1080, '720p': 720 }[quality];
+      const side = { '1080p': 1080, '720p': 720, '480p': 480 }[quality];
       if (side && typeOf(name).startsWith('video/')) {
         try {
           await transcode(finalPath, `${finalPath}.mp4`, side);
