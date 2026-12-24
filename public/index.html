@@ -58,6 +58,26 @@
   #viewerStage audio{width:100%}
   #viewerStage pre{text-align:start;white-space:pre-wrap;overflow-wrap:anywhere;padding:8px;margin:0;font-size:12px}
   #viewerInfo{font-size:12px;opacity:.8;margin:8px 0 0;overflow-wrap:anywhere}
+
+  /* ?embed=1: TITAN as one block of the gdnaarena.app publish card. The parent sizes the
+     frame from our height, so nothing here may depend on the frame's own height (no vh). */
+  .embed body{min-height:0;overflow:hidden}
+  .embed #appHeader{position:static;padding:0;border:0}
+  .embed #appHeader>:not(#status),.embed #qualityBox,.embed main section~section,.embed main section>div:first-child{display:none}
+  .embed main>div{padding:0;max-width:none}
+  /* the card's ⋮ button shows the toolbar; its buttons stay here because recording
+     and file dialogs only work from a click inside this frame */
+  .embed.tools #appHeader>nav:not(#status){display:flex;margin:0 0 10px}
+  /* the preview would cover the progress bar inside the card: only with the tools open */
+  .embed:not(.tools) #viewer,.embed:not(.tools) #centerBox{display:none!important}
+  .embed #centerStage,.embed #centerStage video,.embed #centerStage img{max-height:220px}
+  .embed #settingsBtn{display:none}
+  .embed-only{display:none}
+  .embed .embed-only{display:flex}
+  .embed body:has(.panel.open){min-height:420px}
+  .embed main section:first-child{padding:12px;border-radius:12px;box-shadow:none}
+  .embed #viewer{margin:0 0 12px}
+  .embed #viewerStage,.embed #viewerStage video,.embed #viewerStage img{max-height:220px}
 </style>
 </head>
 <body class="bg-[#09090b] text-zinc-100 font-sans antialiased min-h-screen flex flex-col selection:bg-amber-400 selection:text-black">
@@ -85,6 +105,7 @@
     <button class="tool" onclick="openProject()"><span data-i18n="projectShort">Project</span></button>
     <button class="tool" onclick="doExport()"><span data-i18n="menuExport">Export</span></button>
     <button class="tool" onclick="doShare()"><span data-i18n="menuShare">Share</span></button>
+    <button class="tool embed-only" onclick="togglePanel('langMenu')" data-i18n-aria="languages" aria-label="Languages">🌐</button>
     <button class="tool" id="settingsBtn" onclick="togglePanel('settingsPanel')"><span data-i18n="settings">Settings</span></button>
   </nav>
   <p id="status" role="status" class="max-w-md mx-auto mt-2 text-xs text-amber-400 break-all empty:hidden"></p>
@@ -298,9 +319,26 @@ function rotate(){ angle=(angle+90)%360; applyZoom(); }
 /* ---------- result and quality ---------- */
 // the green box exists only when there is a link to show
 function showResult(rows=[]){ $('result').replaceChildren(...rows); $('resultBox').hidden=!rows.length; }
-let quality=['original','1080p','720p'].includes(store.get('qaisyQuality'))?store.get('qaisyQuality'):'original';
+const QUALITIES=['original','1080p','720p','480p'];
+const PARENT_ORIGIN='https://gdnaarena.app';
+const params=new URLSearchParams(location.search);
+const embedded=params.get('embed')==='1';
+let quality=QUALITIES.includes(store.get('qaisyQuality'))?store.get('qaisyQuality'):'original';
+if(embedded){
+  document.documentElement.classList.add('embed');
+  // the parent card owns the quality choice; it is not saved for standalone visits
+  if(QUALITIES.includes(params.get('quality'))) quality=params.get('quality');
+  if(!store.get('qaisyLang')&&!store.get('qaisypro-lang')) currentLang='fr';
+  window.addEventListener('message',e=>{
+    if(e.origin!==PARENT_ORIGIN) return;
+    if(e.data?.type==='TITAN_SET_QUALITY' && QUALITIES.includes(e.data.quality)) quality=e.data.quality;
+    if(e.data?.type==='TITAN_SET_TOOLS'){ if(!e.data.open) closePanels(); document.documentElement.classList.toggle('tools',e.data.open===true); }
+  });
+  // report our height so the parent shows no second scrollbar
+  new ResizeObserver(()=>window.parent.postMessage({type:'TITAN_HEIGHT',height:Math.ceil(document.body.getBoundingClientRect().height)},PARENT_ORIGIN)).observe(document.body);
+}
 function renderQuality(){
-  document.querySelectorAll('[data-quality]').forEach(row=>row.replaceChildren(...['original','1080p','720p'].map(q=>{
+  document.querySelectorAll('[data-quality]').forEach(row=>row.replaceChildren(...QUALITIES.map(q=>{
     const b=el('button',q==='original'?t().qOriginal:q); b.type='button'; b.setAttribute('aria-pressed',q===quality);
     b.onclick=()=>{ quality=q; store.set('qaisyQuality',q); currentUrls=null; renderQuality(); };
     return b;
