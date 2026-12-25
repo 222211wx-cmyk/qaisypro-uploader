@@ -388,6 +388,19 @@ function doDelete(){ if(needFile() && confirm(t().confirmDelete)){ closePanels()
 applyLang(currentLang);
 </script>
 <script src="upload-ui.js"></script>
+<script>
+// Tell the GDNA studio that TITAN is loaded when it runs inside its frame.
+(()=>{
+  if(window.parent===window) return;
+  const ORIGINS=['https://gdnaarena.app','https://www.gdnaarena.app','https://titan.gdnaarena.app','https://zenith-royal.net','https://www.zenith-royal.net'];
+  const ready=origin=>{ if(ORIGINS.includes(origin)) window.parent.postMessage({type:'TITAN_READY',protocol:2},origin); };
+  window.addEventListener('message',e=>{ if(e.source===window.parent && e.data?.type==='TITAN_PING') ready(e.origin); });
+  // without waiting for a ping: only when the browser tells us who the parent is
+  let parent=location.ancestorOrigins?.[0];
+  if(!parent){ try{ parent=new URL(document.referrer).origin; }catch{} }
+  ready(parent);
+})();
+</script>
 
 <!-- center viewer + fixed back button (added only) -->
 <style>
