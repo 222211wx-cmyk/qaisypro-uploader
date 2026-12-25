@@ -74,14 +74,44 @@ const typeOf = (name) => TYPES[path.extname(name).slice(1).toLowerCase()] || 'ap
 // names with spaces, #, ? or Arabic letters must still give a link that can be copied and opened
 const linkFor = (stamp, name) => `${CDN_URL}/qaisypro/${stamp}-${name.split('/').map(encodeURIComponent).join('/')}`;
 
-// Optional 1080p / 720p copy. The number is the short side, so portrait video works too; never upscales.
+// Optional 1080p / 720p / 480p copy. The number is the short side, so portrait video works too; never upscales.
 let transcodeQueue = Promise.resolve();
-function transcode(input, output, side) {
+// Studio edits (trim, speed, filter, format, mute). Only known values ever reach ffmpeg.
+const FILTERS = {
+  bw: 'hue=s=0',
+  sepia: 'colorchannelmixer=.393:.769:.189:0:.349:.686:.168:0:.272:.534:.131',
+  vivid: 'eq=saturation=1.35:contrast=1.08',
+};
+const CROPS = { '9:16': [9, 16], '16:9': [16, 9] };
+function cleanEdits(e) {
+  if (!e || typeof e !== 'object') return null;
+  const time = (v) => (Number.isFinite(v) && v > 0 && v < 86400 ? v : 0);
+  const out = {
+    start: time(e.trimStart), end: time(e.trimEnd),
+    speed: [0.5, 1.5, 2].includes(e.speed) ? e.speed : 1,
+    filter: Object.hasOwn(FILTERS, e.filter) ? e.filter : null,
+    crop: Object.hasOwn(CROPS, e.aspect) ? CROPS[e.aspect] : null,
+    mute: e.mute === true,
+  };
+  if (out.end && out.end <= out.start) out.end = 0;
+  return out.start || out.end || out.speed !== 1 || out.filter || out.crop || out.mute ? out : null;
+}
+
+function transcode(input, output, side, edits) {
   const run = () => new Promise((resolve, reject) => {
     const scale = `scale=w='if(gt(iw,ih),-2,trunc(min(iw,${side})/2)*2)':h='if(gt(iw,ih),trunc(min(ih,${side})/2)*2,-2)'`;
-    const ff = spawn('ffmpeg', ['-v', 'error', '-nostdin', '-y', '-protocol_whitelist', 'file,pipe', '-i', input,
-      '-map', '0:v:0', '-map', '0:a:0?', '-vf', scale, '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '23',
-      '-pix_fmt', 'yuv420p', '-threads', '2', '-c:a', 'aac', '-b:a', '128k', '-movflags', '+faststart', output],
+    const { start = 0, end = 0, speed = 1, filter, crop, mute } = edits || {};
+    const cut = [...(start ? ['-ss', String(start)] : []), ...(end ? ['-t', String(end - start)] : [])];
+    const video = [
+      crop && `crop=w='trunc(min(iw,ih*${crop[0]}/${crop[1]})/2)*2':h='trunc(min(ih,iw*${crop[1]}/${crop[0]})/2)*2'`,
+      filter && FILTERS[filter],
+      scale,
+      speed !== 1 && `setpts=PTS/${speed}`,
+    ].filter(Boolean).join(',');
+    const audio = mute ? ['-an'] : ['-map', '0:a:0?', ...(speed !== 1 ? ['-af', `atempo=${speed}`] : []), '-c:a', 'aac', '-b:a', '128k'];
+    const ff = spawn('ffmpeg', ['-v', 'error', '-nostdin', '-y', '-protocol_whitelist', 'file,pipe', ...cut, '-i', input,
+      '-map', '0:v:0', ...audio, '-vf', video, '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '23',
+      '-pix_fmt', 'yuv420p', '-threads', '2', '-movflags', '+faststart', output],
       { stdio: ['ignore', 'ignore', 'pipe'] });
     let err = '';
     ff.stderr.on('data', (d) => { err = (err + d).slice(-2000); });
@@ -178,7 +208,7 @@ app.get('/api/upload/status', (req, res) => {
   res.json({ uploaded: listChunks(dir), processing: jobs.has(req.query.uploadId), done: readDone(dir) });
 });
 
-async function publish(dir, { teamLink = 'hassania', fileName = 'clip.mp4', icon = 'video', signalMap = {}, quality }) {
+async function publish(dir, { teamLink = 'hassania', fileName = 'clip.mp4', icon = 'video', signalMap = {}, quality, edits: rawEdits }) {
   let name = safeName(fileName) || 'file';
   const stamp = Date.now();
   const finalPath = path.join(incomingDir, `${stamp}-${path.basename(dir)}`);
@@ -198,13 +228,16 @@ async function publish(dir, { teamLink = 'hassania', fileName = 'clip.mp4', icon
       }
     } else {
       let source = finalPath;
-      const side = { '1080p': 1080, '720p': 720 }[quality];
-      if (side && typeOf(name).startsWith('video/')) {
+      const side = { '1080p': 1080, '720p': 720, '480p': 480 }[quality];
+      const edits = cleanEdits(rawEdits);
+      if ((side || edits) && typeOf(name).startsWith('video/')) {
         try {
-          await transcode(finalPath, `${finalPath}.mp4`, side);
+          await transcode(finalPath, `${finalPath}.mp4`, side || 4320, edits);
           source = `${finalPath}.mp4`;
-          name = `${name.slice(0, name.length - path.extname(name).length)}-${quality}.mp4`;
+          name = `${name.slice(0, name.length - path.extname(name).length)}-${side ? quality : 'edit'}.mp4`;
         } catch (e) {
+          // never publish the unedited original: the user may have cut something out
+          if (edits) throw e;
           console.error(e); // the upload must not be lost: publish the original and say so
           qualityFailed = true;
         }

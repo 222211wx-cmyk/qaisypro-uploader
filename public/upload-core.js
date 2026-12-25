@@ -87,10 +87,10 @@
     if (data.type === 'abort') running.get(data.id)?.abort();
   };
 
-  async function create(f, labels, quality = 'original') {
+  async function create(f, labels, quality = 'original', edits = null) {
     const job = {
       id: crypto.randomUUID(), name: f.name, size: f.size, type: f.type, modified: f.lastModified,
-      total: total(f.size), done: [], status: 'uploading', bg: false, speed: 0, created: Date.now(), labels, quality,
+      total: total(f.size), done: [], status: 'uploading', bg: false, speed: 0, created: Date.now(), labels, quality, edits,
     };
     await tx('jobs', 'readwrite', (s) => s.put(job));
     await saveFile(job.id, f);
@@ -167,7 +167,7 @@
           if (!active(await get(id))) return;
           const r = await call('/api/upload/finish', {
             method: 'POST', headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ uploadId: id, total: j.total, size: j.size, fileName: j.name, quality: j.quality, async: true }),
+            body: JSON.stringify({ uploadId: id, total: j.total, size: j.size, fileName: j.name, quality: j.quality, edits: j.edits, async: true }),
           }, signal);
           if (r.incomplete) break; // send what the server is missing
           if (!r.processing) return await complete(id, r);
