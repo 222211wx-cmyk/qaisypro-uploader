@@ -21,17 +21,19 @@
     }
   };
 
-  async function begin({ requestId, file, quality: wanted, edits }, origin) {
+  async function begin({ requestId, file, quality: wanted, edits, permit }, origin) {
     if (!(file instanceof File) || !QUALITIES.includes(wanted)) throw new Error('Bad request');
     const same = (j) => sameFile(j, file) && j.quality === wanted && JSON.stringify(j.edits || null) === JSON.stringify(edits || null);
     let j = [...jobs.values()].find(same);
     if (j) {
       await QU.saveFile(j.id, file);
+      jobs.set(j.id, await QU.set(j.id, (x) => { x.permit = permit; }) || j);
       request = { id: requestId, jobId: j.id, origin };
       if (!isRunning(j)) await resumeJob(j.id);
       return;
     }
     j = await QU.create(file, labels(), wanted, edits);
+    j = await QU.set(j.id, (x) => { x.permit = permit; }) || j;
     request = { id: requestId, jobId: j.id, origin };
     focusId = j.id; jobs.set(j.id, j); backup(j);
     await start(j);
@@ -40,6 +42,9 @@
   window.addEventListener('message', (e) => {
     if (e.source !== window.parent || !ORIGINS.includes(e.origin)) return;
     if (e.data?.type === 'TITAN_PING') send(e.origin, 'TITAN_READY', { protocol: 2 });
+    if (e.data?.type === 'TITAN_PERMIT' && request?.id === e.data.requestId) {
+      QU.set(request.jobId, (x) => { x.permit = e.data.permit; });
+    }
     if (e.data?.type === 'TITAN_UPLOAD') {
       begin(e.data, e.origin).catch((err) => send(e.origin, 'TITAN_ERROR', { requestId: e.data.requestId, error: err.message }));
     }

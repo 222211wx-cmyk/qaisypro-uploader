@@ -112,7 +112,9 @@
     return data;
   }
 
-  const serverStatus = (id, signal) => call('/api/upload/status?uploadId=' + encodeURIComponent(id), {}, signal);
+  // the studio's upload permit; read from the job each time because it is renewed during long uploads
+  const auth = async (id) => { const j = await get(id); return j?.permit ? { authorization: 'Bearer ' + j.permit } : {}; };
+  const serverStatus = async (id, signal) => call('/api/upload/status?uploadId=' + encodeURIComponent(id), { headers: await auth(id) }, signal);
 
   function chunkForm(j, f, i) {
     const fd = new FormData();
@@ -153,7 +155,7 @@
             if ((await get(id))?.status !== 'uploading') return;
             const started = Date.now();
             for (let attempt = 0; ; attempt++) {
-              try { await call('/api/upload/chunk', { method: 'POST', body: chunkForm(j, f, i) }, signal); break; }
+              try { await call('/api/upload/chunk', { method: 'POST', headers: await auth(id), body: chunkForm(j, f, i) }, signal); break; }
               catch (e) { if (signal.aborted || !e.network || attempt >= 2) throw e; await sleep(1000 * 2 ** attempt); }
             }
             const rate = Math.min(CHUNK, j.size - i * CHUNK) / Math.max(0.05, (Date.now() - started) / 1000);
@@ -166,7 +168,7 @@
         for (;;) {
           if (!active(await get(id))) return;
           const r = await call('/api/upload/finish', {
-            method: 'POST', headers: { 'content-type': 'application/json' },
+            method: 'POST', headers: { 'content-type': 'application/json', ...await auth(id) },
             body: JSON.stringify({ uploadId: id, total: j.total, size: j.size, fileName: j.name, quality: j.quality, edits: j.edits, async: true }),
           }, signal);
           if (r.incomplete) break; // send what the server is missing

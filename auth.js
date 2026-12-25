@@ -1,0 +1,101 @@
+// Who may upload: a server holding TITAN_API_KEY, a browser holding a permit the
+// GDNA server signed for one logged-in user and one file, or the admin session.
+// Every check fails closed when its secret is not set.
+import crypto from 'crypto';
+import fs from 'fs';
+import path from 'path';
+
+const env = (name) => process.env[name] || '';
+const hmac = (key, data) => crypto.createHmac('sha256', key).update(data).digest('base64url');
+const same = (a, b) => {
+  const hash = (s) => crypto.createHash('sha256').update(String(s)).digest();
+  return crypto.timingSafeEqual(hash(a), hash(b));
+};
+const deny = (res, status, error) => res.status(status).json({ success: false, error });
+
+export const PERMIT_TYPES = ['mp4', 'm4v', 'mov', 'webm'];
+const SESSION_MS = 7 * 24 * 3600e3;
+const COOKIE = 'titan_admin';
+
+// "v1.<payload>.<signature>" signed with TITAN_PERMIT_SECRET
+function readPermit(token) {
+  const secret = env('TITAN_PERMIT_SECRET');
+  const [version, body, signature, extra] = String(token).split('.');
+  if (!secret || version !== 'v1' || !body || !signature || extra !== undefined) return null;
+  if (!same(signature, hmac(secret, `v1.${body}`))) return null;
+  try {
+    const p = JSON.parse(Buffer.from(body, 'base64url').toString());
+    const ok = p.aud === 'titan' && /^[A-Za-z0-9-]{1,64}$/.test(p.jti) && typeof p.sub === 'string' && p.sub
+      && Number.isSafeInteger(p.max) && p.max > 0 && Number.isFinite(p.exp) && p.exp * 1000 > Date.now();
+    return ok ? p : null;
+  } catch { return null; }
+}
+
+const sessionKey = () => (env('TITAN_ADMIN_PASSWORD') && env('TITAN_ADMIN_SESSION_SECRET')
+  ? `${env('TITAN_ADMIN_SESSION_SECRET')}\n${env('TITAN_ADMIN_PASSWORD')}` : ''); // a new password signs everyone out
+
+function hasSession(req) {
+  const key = sessionKey();
+  if (!key) return false;
+  // SameSite alone still lets sister subdomains post with the cookie
+  const origin = req.get('origin');
+  if (origin && origin.replace(/^https?:\/\//, '') !== req.get('host')) return false;
+  const value = (req.get('cookie') || '').split(';').map((c) => c.trim()).find((c) => c.startsWith(`${COOKIE}=`));
+  const [expires, signature] = (value?.slice(COOKIE.length + 1) || '').split('.');
+  return Number(expires) > Date.now() && same(signature || '', hmac(key, expires));
+}
+
+const hasApiKey = (req) => Boolean(env('TITAN_API_KEY')) && same(req.get('x-api-key') || '', env('TITAN_API_KEY'));
+
+export const requireApiKey = (req, res, next) => (hasApiKey(req) ? next() : deny(res, 401, 'Unauthorized'));
+
+// Runs before any body is written to disk.
+export function requireUploader(req, res, next) {
+  const bearer = /^Bearer (.+)$/.exec(req.get('authorization') || '');
+  if (bearer) {
+    req.permit = readPermit(bearer[1]);
+    return req.permit ? next() : deny(res, 401, 'Upload permit invalid or expired');
+  }
+  if (hasApiKey(req) || hasSession(req)) return next();
+  return deny(res, 401, 'Unauthorized');
+}
+
+/** One permit = one upload, and an upload stays with the user who started it. */
+export function claimUpload(permit, uploadDir) {
+  const create = (file, value) => {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    try { fs.writeFileSync(file, value, { flag: 'wx' }); return true; } catch (e) {
+      if (e.code !== 'EEXIST') throw e;
+      return fs.readFileSync(file, 'utf8') === value;
+    }
+  };
+  const id = path.basename(uploadDir);
+  return create(path.join(path.dirname(uploadDir), '_permits', permit.jti), id)
+    && create(path.join(uploadDir, 'owner'), permit.sub);
+}
+
+const attempts = new Map(); // ip -> { count, until }
+export function adminRoutes(app) {
+  app.get('/api/admin/session', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    return hasSession(req) ? res.json({ success: true }) : deny(res, 401, 'Unauthorized');
+  });
+  app.post('/api/admin/login', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const key = sessionKey();
+    if (!key) return deny(res, 503, 'Admin login is not configured');
+    const ip = req.get('x-real-ip') || req.socket.remoteAddress;
+    const now = Date.now();
+    let tries = attempts.get(ip);
+    if (!tries || tries.until < now) attempts.set(ip, (tries = { count: 0, until: now + 15 * 60e3 }));
+    if (tries.count >= 10) return deny(res, 429, 'Too many attempts, try again later');
+    if (!same(req.body?.password ?? '', env('TITAN_ADMIN_PASSWORD'))) {
+      tries.count++;
+      return deny(res, 401, 'Wrong password');
+    }
+    attempts.delete(ip);
+    const expires = String(now + SESSION_MS);
+    res.setHeader('Set-Cookie', `${COOKIE}=${expires}.${hmac(key, expires)}; Max-Age=${SESSION_MS / 1000}; Path=/api; HttpOnly; Secure; SameSite=Strict`);
+    res.json({ success: true });
+  });
+}
