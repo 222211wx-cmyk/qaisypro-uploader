@@ -1,0 +1,30 @@
+// Admin password gate for the standalone page. The studio frame (?embed=1) uses
+// its own upload permit. The server enforces access; this is only the form.
+(() => {
+  if (new URLSearchParams(location.search).get('embed') === '1') return;
+  let gate = null;
+  function show() {
+    if (gate) return;
+    gate = document.createElement('form');
+    gate.id = 'adminGate';
+    gate.style.cssText = 'position:fixed;inset:0;z-index:2147483647;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:24px;background:#0b0b0f;color:#fbbf24;font:16px system-ui,sans-serif';
+    gate.innerHTML = '<strong>QaisyPro • TITAN</strong>'
+      + '<input type="password" name="password" required autocomplete="current-password" placeholder="Admin password" aria-label="Admin password" style="width:100%;max-width:280px;padding:12px;border-radius:8px;border:1px solid #444;background:#16161d;color:#fff">'
+      + '<button style="width:100%;max-width:280px;padding:12px;border-radius:8px;border:0;background:#fbbf24;color:#000;font-weight:700">Log in</button><p role="alert" style="margin:0;color:#f87171;min-height:1em"></p>';
+    gate.onsubmit = async (e) => {
+      e.preventDefault();
+      const res = await fetch('/api/admin/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ password: gate.password.value }) }).catch(() => null);
+      if (res?.ok) return location.reload(); // unfinished uploads are looked up again, now signed in
+      const data = await res?.json().catch(() => null);
+      gate.querySelector('p').textContent = data?.error || 'Network error';
+    };
+    document.body.append(gate);
+  }
+  const check = async () => {
+    const res = await fetch('/api/admin/session', { cache: 'no-store' }).catch(() => null);
+    if (res?.status === 401) show();
+  };
+  check();
+  setInterval(check, 5 * 60e3);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) check(); });
+})();

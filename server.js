@@ -10,6 +10,7 @@ import path from 'path';
 import { pipeline } from 'stream/promises';
 import { spawn } from 'child_process';
 import unzipper from 'unzipper';
+import { PERMIT_TYPES, requireApiKey, requireUploader, claimUpload, adminRoutes } from './auth.js';
 import { S3Client, PutObjectCommand, CreateMultipartUploadCommand, UploadPartCommand, CompleteMultipartUploadCommand, AbortMultipartUploadCommand } from '@aws-sdk/client-s3';
 
 const app = express();
@@ -157,6 +158,7 @@ app.get('/health', healthHandler);
 app.get('/api/health', healthHandler);
 app.get('/healthz', healthHandler);
 app.use(express.static('public', { maxAge: 0, etag: false }));
+adminRoutes(app);
 
 // Resumable upload: 2 MB chunks kept on disk until the file is published.
 // Set CHUNKS_DIR (or attach a Railway volume) to keep half-finished uploads across deploys.
@@ -168,7 +170,7 @@ const uploadChunk = multer({ dest: incomingDir, limits: { fileSize: 10 * MB } })
 const jobs = new Map(); // uploadId -> running publish
 const failures = new Map(); // uploadId -> last publish error
 
-const chunkDir = (id) => (/^[A-Za-z0-9_-]{1,80}$/.test(id || '') && id !== '_incoming' ? path.join(chunksDir, id) : null);
+const chunkDir = (id) => (/^(?!_)[A-Za-z0-9_-]{1,80}$/.test(id || '') ? path.join(chunksDir, id) : null);
 const listChunks = (dir) => (fs.existsSync(dir) ? fs.readdirSync(dir).filter((f) => /^\d+\.part$/.test(f)).map((f) => parseInt(f, 10)).sort((a, b) => a - b) : []);
 const readDone = (dir) => { try { return JSON.parse(fs.readFileSync(path.join(dir, 'done.json'), 'utf8')); } catch { return null; } };
 
@@ -184,13 +186,19 @@ const sweep = () => {
 sweep();
 setInterval(sweep, 3600e3).unref();
 
-app.post('/api/upload/chunk', uploadChunk.single('chunk'), (req, res) => {
+app.post('/api/upload/chunk', requireUploader, uploadChunk.single('chunk'), (req, res) => {
   try {
     const dir = chunkDir(req.body.uploadId);
     const index = Number(req.body.index);
     if (!dir || !req.file || !Number.isInteger(index) || index < 0) {
       if (req.file) fs.unlink(req.file.path, () => {});
       return res.status(400).json({ success: false, error: 'Bad chunk' });
+    }
+    const refuse = (error) => { fs.unlink(req.file.path, () => {}); res.status(403).json({ success: false, error }); };
+    if (req.permit) {
+      if (!claimUpload(req.permit, dir)) return refuse('Permit does not cover this upload');
+      const others = listChunks(dir).filter((i) => i !== index).reduce((sum, i) => sum + fs.statSync(path.join(dir, `${i}.part`)).size, 0);
+      if (others + req.file.size > req.permit.max) return refuse('File larger than permitted');
     }
     if (readDone(dir)) { fs.unlink(req.file.path, () => {}); return res.json({ success: true, chunk: index }); }
     fs.mkdirSync(dir, { recursive: true });
@@ -201,10 +209,11 @@ app.post('/api/upload/chunk', uploadChunk.single('chunk'), (req, res) => {
   }
 });
 
-app.get('/api/upload/status', (req, res) => {
+app.get('/api/upload/status', requireUploader, (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
   const dir = chunkDir(req.query.uploadId);
   if (!dir) return res.status(400).json({ success: false, error: 'Bad uploadId' });
+  if (req.permit && !claimUpload(req.permit, dir)) return res.status(403).json({ success: false, error: 'Permit does not cover this upload' });
   res.json({ uploaded: listChunks(dir), processing: jobs.has(req.query.uploadId), done: readDone(dir) });
 });
 
@@ -258,10 +267,14 @@ async function publish(dir, { teamLink = 'hassania', fileName = 'clip.mp4', icon
 
 // Safe to call twice: the page and the service worker may both ask to finish.
 // With async:true it answers 202 at once and the client polls until it is done.
-app.post('/api/upload/finish', async (req, res) => {
+app.post('/api/upload/finish', requireUploader, async (req, res) => {
   const { uploadId, total, size, async: later } = req.body;
   const dir = chunkDir(uploadId);
   if (!dir) return res.status(400).json({ success: false, error: 'Bad uploadId' });
+  if (req.permit) {
+    const type = path.extname(safeName(String(req.body.fileName || 'clip.mp4'))).slice(1).toLowerCase();
+    if (!PERMIT_TYPES.includes(type) || !claimUpload(req.permit, dir)) return res.status(403).json({ success: false, error: 'Permit does not cover this upload' });
+  }
   const done = readDone(dir);
   if (done) return res.json(done);
   const missingEnv = configured();
@@ -290,7 +303,7 @@ app.post('/api/upload/finish', async (req, res) => {
 });
 
 const upload = multer({ dest: os.tmpdir() });
-app.post('/api/qaisypro', upload.single('file'), async (req, res) => {
+app.post('/api/qaisypro', requireApiKey, upload.single('file'), async (req, res) => {
   const file = req.file;
   try {
     const missing = configured();
