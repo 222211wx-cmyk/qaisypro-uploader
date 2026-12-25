@@ -2,7 +2,7 @@
 // The studio sends the file, TITAN uploads it in 2 MB chunks and reports back.
 (() => {
   if (window.parent === window || !embedded) return;
-  const ORIGINS = ['https://gdnaarena.app', 'https://www.gdnaarena.app'];
+  const ORIGINS = ['https://gdnaarena.app', 'https://www.gdnaarena.app', 'https://titan.gdnaarena.app', 'https://zenith-royal.net', 'https://www.zenith-royal.net'];
   let request = null; // { id, jobId, origin }
   const send = (origin, type, data) => window.parent.postMessage({ type, ...data }, origin);
 
@@ -44,4 +44,9 @@
       begin(e.data, e.origin).catch((err) => send(e.origin, 'TITAN_ERROR', { requestId: e.data.requestId, error: err.message }));
     }
   });
+
+  // also say ready without waiting for a ping, only when the browser tells us who the parent is
+  let parent = location.ancestorOrigins?.[0];
+  if (!parent) { try { parent = new URL(document.referrer).origin; } catch {} }
+  if (ORIGINS.includes(parent)) send(parent, 'TITAN_READY', { protocol: 2 });
 })();
