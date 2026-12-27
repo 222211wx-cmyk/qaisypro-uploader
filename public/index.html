@@ -194,7 +194,7 @@
 <script src="i18n.js"></script>
 <script src="upload-core.js"></script>
 <script>
-const LANGS=[['en','English'],['darija','الدارجة المغربية'],['ar','العربية'],['fr','Français'],['es','Español'],['pt','Português'],['de','Deutsch'],['it','Italiano'],['tr','Türkçe'],['hi','हिन्दी'],['zh','中文'],['ja','日本語'],['ko','한국어'],['ru','Русский']];
+const LANGS=[['en','English'],['id','🇮🇩 Bahasa Indonesia'],['darija','الدارجة المغربية'],['ar','العربية'],['fr','Français'],['es','Español'],['pt','Português'],['de','Deutsch'],['it','Italiano'],['tr','Türkçe'],['hi','हिन्दी'],['zh','中文'],['ja','日本語'],['ko','한국어'],['ru','Русский']];
 const $=id=>document.getElementById(id);
 const el=(tag,text)=>{ const e=document.createElement(tag); if(text) e.textContent=text; return e; };
 const store={ get:k=>{ try{return localStorage.getItem(k)}catch{return null} }, set:(k,v)=>{ try{localStorage.setItem(k,v)}catch{} } };
