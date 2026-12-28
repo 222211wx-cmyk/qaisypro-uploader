@@ -290,16 +290,21 @@ const chunkSize = (dir, i) => fs.statSync(path.join(dir, `${i}.part`)).size;
 const removeChunks = (dir) => { for (const i of listChunks(dir)) fs.rmSync(path.join(dir, `${i}.part`), { force: true }); };
 const readDone = (dir) => { try { return JSON.parse(fs.readFileSync(path.join(dir, 'done.json'), 'utf8')); } catch { return null; } };
 
-// Unfinished uploads are dropped after 12 idle hours; published results are kept 7 days.
+// Unfinished uploads are dropped after 3 idle hours, so they do not fill the volume; published results are kept 7 days.
 const HOUR = 3600e3;
 const olderThan = (p, age) => Date.now() - fs.statSync(p).mtimeMs > age;
 const prune = (p, age) => { try { if (olderThan(p, age)) fs.rmSync(p, { recursive: true, force: true }); } catch {} };
-const sweepUpload = (p) => { if (!jobs.has(p)) prune(p, fs.existsSync(path.join(p, 'done.json')) ? 7 * 24 * HOUR : 12 * HOUR); };
+const sweepUpload = (p) => { if (!jobs.has(p)) prune(p, fs.existsSync(path.join(p, 'done.json')) ? 7 * 24 * HOUR : 3 * HOUR); };
 const sweep = () => {
   try {
     for (const n of fs.readdirSync(chunksDir)) {
       const p = path.join(chunksDir, n);
-      if (n === '_incoming') fs.readdirSync(p).forEach((f) => prune(path.join(p, f), 12 * HOUR));
+      // a file here may be waiting its turn to be transcoded: leave those of running jobs
+      if (n === '_incoming') {
+        const running = [...jobs.keys()].map((dir) => `-${path.basename(dir)}`);
+        fs.readdirSync(p).filter((f) => !running.some((id) => f.endsWith(id) || f.endsWith(`${id}.mp4`)))
+          .forEach((f) => prune(path.join(p, f), 3 * HOUR));
+      }
       else if (n === '_permits') fs.readdirSync(p).forEach((f) => prune(path.join(p, f), 7 * 24 * HOUR));
       else if (n.startsWith('_sub-')) fs.readdirSync(p).forEach((u) => sweepUpload(path.join(p, u)));
       else sweepUpload(p);
