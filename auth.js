@@ -1,6 +1,7 @@
-// Who may upload: a server holding TITAN_API_KEY, a browser holding a permit the
-// GDNA server signed for one logged-in user and one file, or the admin session.
-// Every check fails closed when its secret is not set.
+// Who may upload: a server holding TITAN_API_KEY or a JWT signed with
+// TITAN_JWT_SECRET, a browser holding a permit the GDNA server signed for one
+// logged-in user and one file, the admin session, or a trusted origin that also
+// sends TITAN_INTERNAL_SECRET. Every check fails closed when its secret is not set.
 import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
@@ -12,6 +13,30 @@ const same = (a, b) => {
   return crypto.timingSafeEqual(hash(a), hash(b));
 };
 const deny = (res, status, error) => res.status(status).json({ success: false, error });
+
+export const CORS_ORIGINS = (env('CORS_ORIGINS') || 'https://gdnaarena.app,https://www.gdnaarena.app,https://zenith-royal.net,https://www.zenith-royal.net')
+  .split(',').map((o) => o.trim().replace(/\/$/, '')).filter(Boolean);
+
+// HS256 only, and it must expire
+function validJwt(token) {
+  const secret = env('TITAN_JWT_SECRET');
+  const [head, body, signature, extra] = String(token).split('.');
+  if (!secret || !head || !body || !signature || extra !== undefined) return false;
+  if (!same(signature, hmac(secret, `${head}.${body}`))) return false;
+  try {
+    const decode = (part) => JSON.parse(Buffer.from(part, 'base64url').toString());
+    const claims = decode(body), now = Date.now() / 1000;
+    return decode(head).alg === 'HS256' && Number.isFinite(claims.exp) && claims.exp > now
+      && (claims.nbf === undefined || claims.nbf <= now);
+  } catch { return false; }
+}
+
+const bearerOf = (req) => /^Bearer (.+)$/.exec(req.get('authorization') || '')?.[1];
+const isApiKey = (value) => Boolean(env('TITAN_API_KEY')) && same(value || '', env('TITAN_API_KEY'));
+
+// Origin alone proves nothing outside a browser, so the secret header is required too.
+const isInternal = (req) => Boolean(env('TITAN_INTERNAL_SECRET')) && CORS_ORIGINS.includes(req.get('origin'))
+  && same(req.get('x-titan-internal') || '', env('TITAN_INTERNAL_SECRET'));
 
 export const PERMIT_TYPES = ['mp4', 'm4v', 'mov', 'webm'];
 const SESSION_MS = 7 * 24 * 3600e3;
@@ -45,18 +70,19 @@ function hasSession(req) {
   return Number(expires) > Date.now() && same(signature || '', hmac(key, expires));
 }
 
-const hasApiKey = (req) => Boolean(env('TITAN_API_KEY')) && same(req.get('x-api-key') || '', env('TITAN_API_KEY'));
+const hasApiKey = (req) => isApiKey(req.get('x-api-key')) || isApiKey(bearerOf(req));
 
 export const requireApiKey = (req, res, next) => (hasApiKey(req) ? next() : deny(res, 401, 'Unauthorized'));
 
 // Runs before any body is written to disk.
 export function requireUploader(req, res, next) {
-  const bearer = /^Bearer (.+)$/.exec(req.get('authorization') || '');
+  const bearer = bearerOf(req);
   if (bearer) {
-    req.permit = readPermit(bearer[1]);
+    if (isApiKey(bearer) || validJwt(bearer)) return next();
+    req.permit = readPermit(bearer);
     return req.permit ? next() : deny(res, 401, 'Upload permit invalid or expired');
   }
-  if (hasApiKey(req) || hasSession(req)) return next();
+  if (hasApiKey(req) || hasSession(req) || isInternal(req)) return next();
   return deny(res, 401, 'Unauthorized');
 }
 
@@ -74,6 +100,20 @@ export function claimUpload(permit, uploadDir) {
     && create(path.join(uploadDir, 'owner'), permit.sub);
 }
 
+const clientIp = (req) => req.get('x-real-ip') || req.socket.remoteAddress;
+
+const hits = new Map(); // ip -> { count, until }
+const RATE = Number(env('RATE_LIMIT_PER_MIN')) || 1200;
+setInterval(() => { for (const [ip, h] of hits) if (h.until < Date.now()) hits.delete(ip); }, 60e3).unref();
+export function rateLimit(req, res, next) {
+  const ip = clientIp(req), now = Date.now();
+  let h = hits.get(ip);
+  if (!h || h.until < now) hits.set(ip, (h = { count: 0, until: now + 60e3 }));
+  if (++h.count <= RATE) return next();
+  res.setHeader('Retry-After', Math.ceil((h.until - now) / 1000));
+  return deny(res, 429, 'Too many requests');
+}
+
 const attempts = new Map(); // ip -> { count, until }
 export function adminRoutes(app) {
   app.get('/api/admin/session', (req, res) => {
@@ -84,7 +124,7 @@ export function adminRoutes(app) {
     res.setHeader('Cache-Control', 'no-store');
     const key = sessionKey();
     if (!key) return deny(res, 503, 'Admin login is not configured');
-    const ip = req.get('x-real-ip') || req.socket.remoteAddress;
+    const ip = clientIp(req);
     const now = Date.now();
     let tries = attempts.get(ip);
     if (!tries || tries.until < now) attempts.set(ip, (tries = { count: 0, until: now + 15 * 60e3 }));

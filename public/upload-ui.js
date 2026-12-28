@@ -161,7 +161,11 @@ async function backgroundJob(id) {
   askNotifications(); // never wait for the answer: the upload moves to the background either way
   const reg = await swReady();
   let j = await QU.set(id, (x) => { x.bg = true; x.labels = labels(); if (x.status !== 'processing') x.status = 'uploading'; });
-  if (!reg?.active) { say(() => t().upNoBg); return start(j); }
+  // without Background Fetch the page uploads itself; IndexedDB resumes it later
+  if (!reg?.active || !reg.backgroundFetch) {
+    say(() => t().upNoBg);
+    return start(await QU.set(id, (x) => { x.bg = false; }));
+  }
   live.add(id); cutHere.add(id);
   QU.stop(id);
   if (await backgroundFetch(reg, j)) return renderJobs();
@@ -177,7 +181,8 @@ async function backgroundFetch(reg, j) {
     const have = new Set(server.uploaded);
     const missing = Array.from({ length: j.total }, (_, i) => i).filter((i) => !have.has(i));
     if (server.done || !f || !missing.length) return false;
-    const requests = missing.map((i) => new Request(`/api/upload/chunk?i=${i}`, { method: 'POST', body: QU.chunkForm(j, f, i) }));
+    const requests = [];
+    for (const i of missing) requests.push(new Request(`/api/upload/chunk?i=${i}`, { method: 'POST', headers: await QU.chunkHeaders(j, f, i), body: QU.chunkForm(j, f, i) }));
     const bfId = `qaisy:${j.id}:${Date.now()}`;
     await QU.set(j.id, (x) => { x.status = 'bgfetch'; x.bfId = bfId; x.done = server.uploaded; });
     await reg.backgroundFetch.fetch(bfId, requests, { title: t().upNotify.replace(' - {p}%', '') });

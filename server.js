@@ -5,36 +5,52 @@
 import express from 'express';
 import multer from 'multer';
 import os from 'os';
+import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import { pipeline } from 'stream/promises';
 import { spawn } from 'child_process';
 import unzipper from 'unzipper';
-import { PERMIT_TYPES, requireApiKey, requireUploader, claimUpload, adminRoutes } from './auth.js';
-import { S3Client, PutObjectCommand, CreateMultipartUploadCommand, UploadPartCommand, CompleteMultipartUploadCommand, AbortMultipartUploadCommand } from '@aws-sdk/client-s3';
+import { CORS_ORIGINS, PERMIT_TYPES, rateLimit, requireApiKey, requireUploader, claimUpload, adminRoutes } from './auth.js';
+import { S3Client, PutObjectCommand, CreateMultipartUploadCommand, UploadPartCommand, CompleteMultipartUploadCommand, AbortMultipartUploadCommand, DeleteObjectCommand } from '@aws-sdk/client-s3';
 
 const app = express();
 app.disable('x-powered-by');
 app.use(express.json());
 
-const ALLOWED = ['https://gdnaarena.app', 'https://www.gdnaarena.app'];
 app.use((req, res, next) => {
   const origin = req.get('origin');
-  if (origin && (ALLOWED.includes(origin) || origin.endsWith('.up.railway.app'))) {
-    res.setHeader('Access-Control-Allow-Origin', origin);
-  } else {
-    res.setHeader('Access-Control-Allow-Origin', 'https://gdnaarena.app');
-  }
-  res.setHeader('Access-Control-Allow-Headers', '*');
+  res.setHeader('Access-Control-Allow-Origin', CORS_ORIGINS.includes(origin) ? origin : CORS_ORIGINS[0]);
+  // "*" would not cover Authorization, so the headers are listed
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-API-Key, X-Chunk-SHA256, X-Titan-Internal');
   res.setHeader('Access-Control-Allow-Methods', 'GET,POST,OPTIONS');
   res.setHeader('Vary', 'Origin');
   if (req.method === 'OPTIONS') return res.sendStatus(200);
   next();
 });
+app.use(['/api/upload', '/api/qaisypro'], rateLimit);
 
 const Bucket = process.env.R2_BUCKET;
 const MB = 1024 * 1024;
-const CHUNK = 10 * MB;
+const CHUNK = 10 * MB; // R2 multipart size
+
+// Limits. The browser sends 2 MB chunks, at most 1000 of them.
+const UPLOAD_CHUNK = 2 * MB;
+const MAX_CHUNKS = 1000;
+const MAX_UPLOAD_BYTES = Math.min(Number(process.env.MAX_UPLOAD_BYTES) || Infinity, MAX_CHUNKS * UPLOAD_CHUNK);
+const MAX_EXTRACT_BYTES = Number(process.env.MAX_EXTRACT_BYTES) || 2048 * MB;
+const MAX_ZIP_FILES = 50;
+const ALLOWED_EXTENSIONS = ['.mp4', '.mov', '.webm', '.m4v', '.mp3', '.m4a', '.wav', '.jpg', '.jpeg', '.png', '.webp', '.pdf', '.zip'];
+const allowed = (name) => ALLOWED_EXTENSIONS.includes(path.extname(name).toLowerCase());
+
+// an error whose message is safe to show; everything else stays in the log
+class UserError extends Error {
+  constructor(status, message) { super(message); this.status = status; }
+}
+const sendError = (res, e) => {
+  if (!(e instanceof UserError)) console.error(e);
+  res.status(e instanceof UserError ? e.status : 500).json({ success: false, error: e instanceof UserError ? e.message : 'Upload processing failed' });
+};
 
 const s3 = new S3Client({
   region: 'auto',
@@ -149,6 +165,44 @@ async function titanUpload(Key, stream) {
   }
 }
 
+// Every entry is checked before anything is uploaded; the byte count is then
+// enforced on the real data, because a ZIP can lie about its sizes.
+async function publishZip(file, stamp) {
+  const zip = await unzipper.Open.file(file).catch(() => { throw new UserError(415, 'Invalid ZIP file'); });
+  const entries = [];
+  let declared = 0;
+  for (const e of zip.files) {
+    if (e.type !== 'File') continue;
+    const n = safeName(e.path);
+    if (!n || /(^|\/)(__MACOSX\/|\.DS_Store$|Thumbs\.db$)/i.test(n)) continue; // system junk, not published
+    if (!allowed(n)) throw new UserError(415, `File type not allowed in ZIP: ${path.posix.basename(n)}`);
+    if (entries.push([n, e]) > MAX_ZIP_FILES) throw new UserError(413, `ZIP has more than ${MAX_ZIP_FILES} files`);
+    declared += e.uncompressedSize;
+  }
+  const tooBig = () => new UserError(413, 'ZIP is too large when extracted');
+  if (declared > MAX_EXTRACT_BYTES) throw tooBig();
+  if (!entries.length) throw new UserError(415, 'ZIP has no files to publish');
+  let extracted = 0;
+  const keys = [];
+  try {
+    for (const [n, e] of entries) {
+      const Key = `qaisypro/${stamp}-${n}`;
+      await titanUpload(Key, (async function* () {
+        for await (const c of e.stream()) {
+          if ((extracted += c.length) > MAX_EXTRACT_BYTES) throw tooBig();
+          yield c;
+        }
+      })());
+      keys.push(Key);
+    }
+  } catch (err) {
+    // all or nothing
+    await Promise.all(keys.map((Key) => s3.send(new DeleteObjectCommand({ Bucket, Key })).catch(() => {})));
+    throw err;
+  }
+  return entries.map(([n]) => n);
+}
+
 const healthHandler = (_req, res) => {
   res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
   res.setHeader('Content-Type', 'application/json');
@@ -166,55 +220,72 @@ const volume = process.env.RAILWAY_VOLUME_MOUNT_PATH;
 const chunksDir = process.env.CHUNKS_DIR || path.join(volume || os.tmpdir(), 'qaisypro-chunks');
 const incomingDir = path.join(chunksDir, '_incoming');
 fs.mkdirSync(incomingDir, { recursive: true });
-const uploadChunk = multer({ dest: incomingDir, limits: { fileSize: 10 * MB } });
+const uploadChunk = multer({ dest: incomingDir, limits: { fileSize: UPLOAD_CHUNK + 1, files: 1, fields: 5 } });
 const jobs = new Map(); // uploadId -> running publish
 const failures = new Map(); // uploadId -> last publish error
 
-const chunkDir = (id) => (/^(?!_)[A-Za-z0-9_-]{1,80}$/.test(id || '') ? path.join(chunksDir, id) : null);
+const chunkDir = (id) => (typeof id === 'string' && /^(?!_)[A-Za-z0-9_-]{1,80}$/.test(id) ? path.join(chunksDir, id) : null);
 const listChunks = (dir) => (fs.existsSync(dir) ? fs.readdirSync(dir).filter((f) => /^\d+\.part$/.test(f)).map((f) => parseInt(f, 10)).sort((a, b) => a - b) : []);
+const chunkSize = (dir, i) => fs.statSync(path.join(dir, `${i}.part`)).size;
+const removeChunks = (dir) => { for (const i of listChunks(dir)) fs.rmSync(path.join(dir, `${i}.part`), { force: true }); };
 const readDone = (dir) => { try { return JSON.parse(fs.readFileSync(path.join(dir, 'done.json'), 'utf8')); } catch { return null; } };
 
-// forget uploads nobody touched for 7 days
+// Unfinished uploads are dropped after 12 idle hours; published results are kept 7 days.
+const HOUR = 3600e3;
+const olderThan = (p, age) => Date.now() - fs.statSync(p).mtimeMs > age;
+const prune = (p, age) => { try { if (olderThan(p, age)) fs.rmSync(p, { recursive: true, force: true }); } catch {} };
 const sweep = () => {
-  for (const root of [chunksDir, incomingDir]) {
-    for (const n of fs.readdirSync(root)) {
-      const p = path.join(root, n);
-      try { if (p !== incomingDir && Date.now() - fs.statSync(p).mtimeMs > 7 * 24 * 3600e3) fs.rmSync(p, { recursive: true, force: true }); } catch {}
+  try {
+    for (const n of fs.readdirSync(chunksDir)) {
+      const p = path.join(chunksDir, n);
+      if (n === '_incoming') fs.readdirSync(p).forEach((f) => prune(path.join(p, f), 12 * HOUR));
+      else if (n === '_permits') fs.readdirSync(p).forEach((f) => prune(path.join(p, f), 7 * 24 * HOUR));
+      else if (!jobs.has(n)) prune(p, fs.existsSync(path.join(p, 'done.json')) ? 7 * 24 * HOUR : 12 * HOUR);
     }
-  }
+  } catch (e) { console.error(e); }
 };
 sweep();
-setInterval(sweep, 3600e3).unref();
+setInterval(sweep, HOUR).unref();
 
 app.post('/api/upload/chunk', requireUploader, uploadChunk.single('chunk'), (req, res) => {
+  const drop = () => { if (req.file) fs.rmSync(req.file.path, { force: true }); };
+  const refuse = (status, error) => { drop(); res.status(status).json({ success: false, error }); };
   try {
     const dir = chunkDir(req.body.uploadId);
     const index = Number(req.body.index);
-    if (!dir || !req.file || !Number.isInteger(index) || index < 0) {
-      if (req.file) fs.unlink(req.file.path, () => {});
-      return res.status(400).json({ success: false, error: 'Bad chunk' });
+    if (!dir || !req.file || !Number.isInteger(index) || index < 0 || index >= MAX_CHUNKS) return refuse(400, 'Bad chunk');
+    const expected = req.get('x-chunk-sha256');
+    if (expected && crypto.createHash('sha256').update(fs.readFileSync(req.file.path)).digest('hex') !== expected.toLowerCase()) {
+      return refuse(422, 'Chunk checksum mismatch');
     }
-    const refuse = (error) => { fs.unlink(req.file.path, () => {}); res.status(403).json({ success: false, error }); };
-    if (req.permit) {
-      if (!claimUpload(req.permit, dir)) return refuse('Permit does not cover this upload');
-      const others = listChunks(dir).filter((i) => i !== index).reduce((sum, i) => sum + fs.statSync(path.join(dir, `${i}.part`)).size, 0);
-      if (others + req.file.size > req.permit.max) return refuse('File larger than permitted');
-    }
-    if (readDone(dir)) { fs.unlink(req.file.path, () => {}); return res.json({ success: true, chunk: index }); }
+    if (req.permit && !claimUpload(req.permit, dir)) return refuse(403, 'Permit does not cover this upload');
+    if (readDone(dir)) { drop(); return res.json({ success: true, chunk: index }); }
+    const total = listChunks(dir).filter((i) => i !== index).reduce((sum, i) => sum + chunkSize(dir, i), 0) + req.file.size;
+    if (total > MAX_UPLOAD_BYTES) return refuse(413, 'File too large');
+    if (req.permit && total > req.permit.max) return refuse(403, 'File larger than permitted');
     fs.mkdirSync(dir, { recursive: true });
     fs.renameSync(req.file.path, path.join(dir, `${index}.part`));
     res.json({ success: true, chunk: index });
   } catch (e) {
-    res.status(500).json({ success: false, error: e.message });
+    drop();
+    sendError(res, e);
   }
 });
 
-app.get('/api/upload/status', requireUploader, (req, res) => {
+// The second path is for pages cached before this version.
+app.get(['/api/upload/status/:uploadId', '/api/upload/status'], requireUploader, (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
-  const dir = chunkDir(req.query.uploadId);
+  const id = req.params.uploadId ?? req.query.uploadId;
+  const dir = chunkDir(id);
   if (!dir) return res.status(400).json({ success: false, error: 'Bad uploadId' });
-  if (req.permit && !claimUpload(req.permit, dir)) return res.status(403).json({ success: false, error: 'Permit does not cover this upload' });
-  res.json({ uploaded: listChunks(dir), processing: jobs.has(req.query.uploadId), done: readDone(dir) });
+  try {
+    if (req.permit && !claimUpload(req.permit, dir)) return res.status(403).json({ success: false, error: 'Permit does not cover this upload' });
+    const uploadedChunks = listChunks(dir);
+    const chunkSizes = Object.fromEntries(uploadedChunks.map((i) => [i, chunkSize(dir, i)]));
+    res.json({ uploadedChunks, chunkSizes, uploaded: uploadedChunks, processing: jobs.has(id), done: readDone(dir) });
+  } catch (e) {
+    sendError(res, e);
+  }
 });
 
 async function publish(dir, { teamLink = 'hassania', fileName = 'clip.mp4', icon = 'video', signalMap = {}, quality, edits: rawEdits }) {
@@ -228,13 +299,7 @@ async function publish(dir, { teamLink = 'hassania', fileName = 'clip.mp4', icon
     const uploaded = [];
     let qualityFailed = false;
     if (name.toLowerCase().endsWith('.zip')) {
-      const zip = await unzipper.Open.file(finalPath);
-      for (const e of zip.files.filter((x) => x.type === 'File')) {
-        const n = safeName(e.path);
-        if (!n) continue;
-        await titanUpload(`qaisypro/${stamp}-${n}`, e.stream());
-        uploaded.push(n);
-      }
+      uploaded.push(...await publishZip(finalPath, stamp));
     } else {
       let source = finalPath;
       const side = { '1080p': 1080, '720p': 720, '480p': 480 }[quality];
@@ -257,8 +322,11 @@ async function publish(dir, { teamLink = 'hassania', fileName = 'clip.mp4', icon
     const urls = uploaded.map((n) => linkFor(stamp, n));
     const result = { success: true, system: 'Qaisypro', mode: 'TITAN', team: 'CROSS-TEAM-ONE', via: pickBestNode(signalMap), uploaded, urls, teamLink, icon, keepOpen: true, qualityFailed };
     fs.writeFileSync(path.join(dir, 'done.json'), JSON.stringify(result));
-    for (const i of listChunks(dir)) fs.rmSync(path.join(dir, `${i}.part`), { force: true });
+    removeChunks(dir);
     return result;
+  } catch (e) {
+    if (e instanceof UserError) removeChunks(dir); // a rejected file does not stay on disk
+    throw e;
   } finally {
     fs.rm(finalPath, { force: true }, () => {});
     fs.rm(`${finalPath}.mp4`, { force: true }, () => {});
@@ -268,41 +336,47 @@ async function publish(dir, { teamLink = 'hassania', fileName = 'clip.mp4', icon
 // Safe to call twice: the page and the service worker may both ask to finish.
 // With async:true it answers 202 at once and the client polls until it is done.
 app.post('/api/upload/finish', requireUploader, async (req, res) => {
-  const { uploadId, total, size, async: later } = req.body;
-  const dir = chunkDir(uploadId);
-  if (!dir) return res.status(400).json({ success: false, error: 'Bad uploadId' });
-  if (req.permit) {
-    const type = path.extname(safeName(String(req.body.fileName || 'clip.mp4'))).slice(1).toLowerCase();
-    if (!PERMIT_TYPES.includes(type) || !claimUpload(req.permit, dir)) return res.status(403).json({ success: false, error: 'Permit does not cover this upload' });
-  }
-  const done = readDone(dir);
-  if (done) return res.json(done);
-  const missingEnv = configured();
-  if (missingEnv.length) return res.status(503).json({ success: false, error: `Missing env vars: ${missingEnv.join(', ')}` });
-  if (!jobs.has(uploadId)) {
-    if (later && failures.has(uploadId)) {
-      const error = failures.get(uploadId);
-      failures.delete(uploadId);
-      return res.status(500).json({ success: false, error });
-    }
-    const have = listChunks(dir);
-    const complete = have.length && (total === undefined || (have.length === Number(total) && have.every((v, i) => v === i)))
-      && (size === undefined || have.reduce((sum, i) => sum + fs.statSync(path.join(dir, `${i}.part`)).size, 0) === Number(size));
-    if (!complete) return res.status(409).json({ success: false, error: 'Missing chunks', uploaded: have });
-    failures.delete(uploadId);
-    const job = publish(dir, req.body);
-    jobs.set(uploadId, job);
-    job.catch((e) => { console.error(e); failures.set(uploadId, e.message); }).finally(() => jobs.delete(uploadId));
-  }
-  if (later) return res.status(202).json({ success: true, processing: true });
   try {
+    const { uploadId, total, size, async: later, fileName = 'clip.mp4' } = req.body;
+    const dir = chunkDir(uploadId);
+    if (!dir) return res.status(400).json({ success: false, error: 'Bad uploadId' });
+    if (!Number.isInteger(total) || total < 1 || total > MAX_CHUNKS || !Number.isSafeInteger(size) || size < 0) {
+      return res.status(400).json({ success: false, error: 'total and size are required' });
+    }
+    if (size > MAX_UPLOAD_BYTES) return res.status(413).json({ success: false, error: 'File too large' });
+    const name = safeName(String(fileName));
+    if (req.permit) {
+      const type = path.extname(name).slice(1).toLowerCase();
+      if (!PERMIT_TYPES.includes(type) || !claimUpload(req.permit, dir)) return res.status(403).json({ success: false, error: 'Permit does not cover this upload' });
+    }
+    const done = readDone(dir);
+    if (done) return res.json(done);
+    if (!allowed(name)) return res.status(415).json({ success: false, error: 'File type not allowed' });
+    const missingEnv = configured();
+    if (missingEnv.length) return res.status(503).json({ success: false, error: `Missing env vars: ${missingEnv.join(', ')}` });
+    if (!jobs.has(uploadId)) {
+      if (later && failures.has(uploadId)) {
+        const error = failures.get(uploadId);
+        failures.delete(uploadId);
+        return sendError(res, error);
+      }
+      const have = listChunks(dir);
+      const complete = have.length === total && have.every((v, i) => v === i)
+        && have.reduce((sum, i) => sum + chunkSize(dir, i), 0) === size;
+      if (!complete) return res.status(409).json({ success: false, error: 'Missing chunks', uploaded: have });
+      failures.delete(uploadId);
+      const job = publish(dir, req.body);
+      jobs.set(uploadId, job);
+      job.catch((e) => { console.error(e); failures.set(uploadId, e); }).finally(() => jobs.delete(uploadId));
+    }
+    if (later) return res.status(202).json({ success: true, processing: true });
     res.json(await jobs.get(uploadId));
   } catch (e) {
-    res.status(500).json({ success: false, error: e.message });
+    sendError(res, e);
   }
 });
 
-const upload = multer({ dest: os.tmpdir() });
+const upload = multer({ dest: os.tmpdir(), limits: { fileSize: MAX_UPLOAD_BYTES + 1, files: 1 } });
 app.post('/api/qaisypro', requireApiKey, upload.single('file'), async (req, res) => {
   const file = req.file;
   try {
@@ -310,27 +384,15 @@ app.post('/api/qaisypro', requireApiKey, upload.single('file'), async (req, res)
     if (missing.length) return res.status(503).json({ success: false, error: `Missing env vars: ${missing.join(', ')}` });
     if (!file) return res.status(400).json({ success: false, error: 'No file' });
     const name = safeName(file.originalname) || 'file';
-    const isZip = name.toLowerCase().endsWith('.zip');
+    if (!allowed(name)) throw new UserError(415, 'File type not allowed');
     const stamp = Date.now();
-    const uploaded = [];
-    if (isZip) {
-      const dir = await unzipper.Open.file(file.path);
-      const entries = dir.files.filter((e) => e.type === 'File');
-      for (const e of entries) {
-        const n = safeName(e.path);
-        if (!n) continue;
-        await titanUpload(`qaisypro/${stamp}-${n}`, e.stream());
-        uploaded.push(n);
-      }
-    } else {
-      await titanUpload(`qaisypro/${stamp}-${name}`, fs.createReadStream(file.path));
-      uploaded.push(name);
-    }
+    let uploaded = [name];
+    if (name.toLowerCase().endsWith('.zip')) uploaded = await publishZip(file.path, stamp);
+    else await titanUpload(`qaisypro/${stamp}-${name}`, fs.createReadStream(file.path));
     const urls = uploaded.map((n) => linkFor(stamp, n));
     res.json({ success: true, system: 'Qaisypro', mode: 'TITAN', team: 'CROSS-TEAM-ONE', uploaded, urls });
   } catch (e) {
-    console.error(e);
-    res.status(500).json({ success: false, error: e.message });
+    sendError(res, e);
   } finally {
     if (file) fs.unlink(file.path, () => {});
   }
@@ -338,19 +400,28 @@ app.post('/api/qaisypro', requireApiKey, upload.single('file'), async (req, res)
 
 app.get('/download/:fileName', async (req, res) => {
   const fileName = safeName(req.params.fileName);
-  res.json({ ok: true, download: `${CDN_URL}/qaisypro/${fileName}`, team: 'CROSS-TEAM-ONE' });
+  res.json({ ok: true, download: `${CDN_URL}/qaisypro/${encodeURIComponent(fileName)}`, team: 'CROSS-TEAM-ONE' });
 });
 
 app.get('/preview/:fileName', async (req, res) => {
+  const name = encodeURIComponent(safeName(req.params.fileName));
   res.json({
     ok: true,
-    thumbnail: `${CDN_URL}/thumbs/${safeName(req.params.fileName)}.jpg`,
-    preview: `${CDN_URL}/preview/${safeName(req.params.fileName)}`,
+    thumbnail: `${CDN_URL}/thumbs/${name}.jpg`,
+    preview: `${CDN_URL}/preview/${name}`,
   });
 });
 
 app.get('/nodes', (req, res) => {
   res.json({ ok: true, nodes: PARTNER_NODES, mode: 'WIN-WIN - CROSS-TEAM-ONE' });
+});
+
+// never let Express print a stack trace or a server path
+app.use((err, _req, res, _next) => {
+  if (err instanceof multer.MulterError) return res.status(413).json({ success: false, error: 'File too large' });
+  const status = err.status >= 400 && err.status < 500 ? err.status : 500;
+  if (status === 500) console.error(err);
+  res.status(status).json({ success: false, error: status === 500 ? 'Server error' : 'Bad request' });
 });
 
 app.listen(process.env.PORT || 8080, '0.0.0.0', () => console.log('QaisyPro TITAN Ready'));

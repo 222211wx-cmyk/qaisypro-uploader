@@ -3,6 +3,8 @@
 (() => {
   const CHUNK = 2 * 1024 * 1024;
   const inSW = typeof window === 'undefined';
+  const MAX_FILE = 1000 * CHUNK; // same limits as server.js
+  const TYPES = /\.(mp4|mov|webm|m4v|mp3|m4a|wav|jpe?g|png|webp|pdf|zip)$/i;
   const memory = new Map(); // files that did not fit in IndexedDB
   const running = new Map(); // id -> AbortController
   const channel = 'BroadcastChannel' in self ? new BroadcastChannel('qaisy-upload') : null;
@@ -88,6 +90,8 @@
   };
 
   async function create(f, labels, quality = 'original', edits = null) {
+    if (!TYPES.test(f.name)) throw new Error('File type not allowed');
+    if (f.size > MAX_FILE) throw new Error('File too large (max 2 GB)');
     const job = {
       id: crypto.randomUUID(), name: f.name, size: f.size, type: f.type, modified: f.lastModified,
       total: total(f.size), done: [], status: 'uploading', bg: false, speed: 0, created: Date.now(), labels, quality, edits,
@@ -108,13 +112,29 @@
       throw Object.assign(e, { network: true });
     }
     if (res.status === 409 && data) return { ...data, incomplete: true };
-    if (!res.ok || !data) throw Object.assign(new Error(data?.error || 'HTTP ' + res.status), { network: !data?.error });
+    // a damaged chunk (422) and a rate limit (429) are worth sending again
+    if (!res.ok || !data) throw Object.assign(new Error(data?.error || 'HTTP ' + res.status), { network: !data?.error || res.status === 422 || res.status === 429 });
     return data;
   }
 
   // the studio's upload permit; read from the job each time because it is renewed during long uploads
   const auth = async (id) => { const j = await get(id); return j?.permit ? { authorization: 'Bearer ' + j.permit } : {}; };
-  const serverStatus = async (id, signal) => call('/api/upload/status?uploadId=' + encodeURIComponent(id), { headers: await auth(id) }, signal);
+  // "uploaded" = the chunks the server really holds, at the right size
+  async function serverStatus(id, signal) {
+    const s = await call('/api/upload/status/' + encodeURIComponent(id), { headers: await auth(id) }, signal);
+    const j = await get(id);
+    s.uploaded = s.uploadedChunks.filter((i) => !j || s.chunkSizes[i] === Math.min(CHUNK, j.size - i * CHUNK));
+    return s;
+  }
+
+  async function chunkHeaders(j, f, i) {
+    const headers = await auth(j.id);
+    if (crypto.subtle) {
+      const hash = await crypto.subtle.digest('SHA-256', await f.slice(i * CHUNK, (i + 1) * CHUNK).arrayBuffer());
+      headers['x-chunk-sha256'] = Array.from(new Uint8Array(hash), (b) => b.toString(16).padStart(2, '0')).join('');
+    }
+    return headers;
+  }
 
   function chunkForm(j, f, i) {
     const fd = new FormData();
@@ -155,7 +175,7 @@
             if ((await get(id))?.status !== 'uploading') return;
             const started = Date.now();
             for (let attempt = 0; ; attempt++) {
-              try { await call('/api/upload/chunk', { method: 'POST', headers: await auth(id), body: chunkForm(j, f, i) }, signal); break; }
+              try { await call('/api/upload/chunk', { method: 'POST', headers: await chunkHeaders(j, f, i), body: chunkForm(j, f, i) }, signal); break; }
               catch (e) { if (signal.aborted || !e.network || attempt >= 2) throw e; await sleep(1000 * 2 ** attempt); }
             }
             const rate = Math.min(CHUNK, j.size - i * CHUNK) / Math.max(0.05, (Date.now() - started) / 1000);
@@ -196,7 +216,7 @@
   const locked = async (id) => (navigator.locks ? (await navigator.locks.query()).held.some((l) => l.name === 'qaisy-up-' + id) : running.has(id));
 
   Object.assign(api, {
-    get, all, file, saveFile, remove, create, set, run, locked, percent, bytes, total, notify, chunkForm, serverStatus,
+    get, all, file, saveFile, remove, create, set, run, locked, percent, bytes, total, notify, chunkForm, chunkHeaders, serverStatus,
     stop: (id) => running.get(id)?.abort(), // this context only
     stopEverywhere: (id) => { running.get(id)?.abort(); channel?.postMessage({ type: 'abort', id }); },
   });
