@@ -15,6 +15,13 @@
   <button>دخول</button>
   <p class="msg" id="loginMsg" role="alert"></p>
 </form>
+<section id="payments" class="card" hidden>
+  <div class="row" style="justify-content:space-between"><h2>طلبات الدفع المعلقة</h2><button type="button" class="ghost" id="refresh">تحديث</button></div>
+  <p class="muted">تأكد من وصول المبلغ في RedotPay قبل التفعيل.</p>
+  <p class="msg" id="payMsg" role="alert"></p>
+  <pre id="payResult" hidden></pre>
+  <div id="list"></div>
+</section>
 <form id="activate" class="card" hidden>
   <input type="email" id="email" required placeholder="بريد المشترك" aria-label="بريد المشترك" dir="ltr">
   <select id="plan" aria-label="الباقة">
@@ -31,7 +38,52 @@
 </main>
 <script src="/saas-common.js"></script>
 <script>
-const signedIn = (yes) => { $('login').hidden = yes; $('activate').hidden = !yes; };
+const signedIn = (yes) => {
+  $('login').hidden = yes; $('activate').hidden = !yes; $('payments').hidden = !yes;
+  if (yes) loadPayments();
+};
+const add = (parent, tag, text) => { const node = document.createElement(tag); node.textContent = text; parent.append(node); return node; };
+async function loadPayments() {
+  try {
+    const { payments } = await api('/api/admin/payments');
+    $('list').textContent = payments.length ? '' : 'لا توجد طلبات معلقة.';
+    for (const p of payments) {
+      const item = add($('list'), 'div', ''); item.className = 'payment';
+      add(item, 'strong', p.email).dir = 'ltr';
+      add(item, 'p', `${p.plan === 'pro' ? 'Creator Pro' : 'API Business'} - $${p.amount_usd} - ${p.current_plan ? 'له حساب: ' + p.current_plan : 'حساب جديد'}`);
+      add(item, 'code', p.tx_hash);
+      if (p.same_tx) add(item, 'p', 'تنبيه: نفس رقم العملية ورد في طلب آخر.').className = 'msg';
+      const label = add(item, 'label', ''), box = add(label, 'input', '');
+      box.type = 'checkbox';
+      label.append(' إصدار مفتاح جديد (يُبطل القديم)');
+      const row = add(item, 'div', ''); row.className = 'row';
+      const approve = add(row, 'button', '✅ تفعيل الاشتراك فوراً (Approve)');
+      const reject = add(row, 'button', 'رفض'); reject.className = 'ghost';
+      const act = async (action) => {
+        approve.disabled = reject.disabled = true;
+        $('payMsg').textContent = ''; $('payResult').hidden = true;
+        try {
+          const data = await post(`/api/admin/payments/${p.id}/${action}`, { newKey: box.checked });
+          if (data.subscriber) {
+            const s = data.subscriber;
+            $('payResult').textContent = `${s.email}\n${s.planName} - ${s.status}\nexpires: ${s.expires_at}` + (data.api_key ? `\n\nNEW KEY (shown once):\n${data.api_key}` : '');
+            $('payResult').hidden = false;
+          }
+          await loadPayments();
+        } catch (err) {
+          $('payMsg').textContent = err.message;
+          approve.disabled = reject.disabled = false;
+        }
+      };
+      approve.onclick = () => act('approve');
+      reject.onclick = () => { if (confirm('رفض هذا الطلب؟')) act('reject'); };
+    }
+  } catch (err) {
+    $('payMsg').textContent = err.message;
+    if (err.status === 401) signedIn(false);
+  }
+}
+$('refresh').onclick = loadPayments;
 api('/api/admin/session').then(() => signedIn(true), () => signedIn(false));
 $('login').onsubmit = async (e) => {
   e.preventDefault();

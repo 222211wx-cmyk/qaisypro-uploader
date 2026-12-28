@@ -33,10 +33,22 @@ const SCHEMA = `
     is_active BOOLEAN NOT NULL DEFAULT true,
     expires_at TIMESTAMP,
     created_at TIMESTAMP NOT NULL DEFAULT NOW()
-  );`;
+  );
+  CREATE TABLE IF NOT EXISTS titan.titan_payments (
+    id SERIAL PRIMARY KEY,
+    email TEXT NOT NULL,
+    plan TEXT NOT NULL CHECK (plan IN ('pro', 'business')),
+    amount_usd NUMERIC(10,2) NOT NULL,
+    tx_hash TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'rejected')),
+    created_at TIMESTAMP NOT NULL DEFAULT NOW()
+  );
+  CREATE UNIQUE INDEX IF NOT EXISTS titan_payments_sent_once ON titan.titan_payments (email, tx_hash);
+  -- one transfer can activate one subscription only
+  CREATE UNIQUE INDEX IF NOT EXISTS titan_payments_used_once ON titan.titan_payments (tx_hash) WHERE status = 'approved';`;
 
 let pool, ready;
-async function query(text, values) {
+async function withDatabase(work) {
   if (!process.env.DATABASE_URL) throw new SaasError(503, 'Subscriptions are not configured');
   if (!pool) {
     pool = new pg.Pool({ connectionString: process.env.DATABASE_URL, max: 5, connectionTimeoutMillis: 5000 });
@@ -44,13 +56,28 @@ async function query(text, values) {
   }
   try {
     await (ready ||= pool.query(SCHEMA).catch((e) => { ready = null; throw e; }));
-    return (await pool.query(text, values)).rows;
+    return await work();
   } catch (e) {
-    if (e.code === '23505') throw e; // duplicate email: the caller answers it
+    if (e instanceof SaasError || e.code === '23505') throw e; // duplicates: the caller answers them
     console.error('database', e.message);
     throw new SaasError(503, 'Subscriptions are temporarily unavailable');
   }
 }
+export const query = (text, values) => withDatabase(async () => (await pool.query(text, values)).rows);
+export const transaction = (work) => withDatabase(async () => {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const result = await work(async (text, values) => (await client.query(text, values)).rows);
+    await client.query('COMMIT');
+    return result;
+  } catch (e) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw e;
+  } finally {
+    client.release();
+  }
+});
 
 // Only the hash of a key is stored: a database leak gives nobody a working key.
 const hashKey = (key) => crypto.createHash('sha256').update(key).digest('hex');
@@ -86,7 +113,7 @@ export async function charge(id, bytes) {
 export const refund = (id, bytes) => query(`UPDATE ${TABLE} SET used_bytes = GREATEST(0, used_bytes - $2) WHERE id = $1`, [id, bytes])
   .catch((e) => console.error('refund failed', id, bytes, e.message));
 
-const cleanEmail = (value) => {
+export const cleanEmail = (value) => {
   const email = String(value || '').trim().toLowerCase();
   if (email.length > 254 || !/^[^\s@<>"']+@[^\s@<>"']+\.[a-z]{2,}$/.test(email)) throw new SaasError(400, 'Invalid email');
   return email;
@@ -98,9 +125,9 @@ export const describe = (sub) => ({
   status: !sub.is_active ? 'inactive' : sub.expired ? 'expired' : 'active',
 });
 
-async function insert(email, key) {
+async function insert(email, key, q = query) {
   const { quota, maxFile } = PLANS.starter;
-  return subscriber((await query(`INSERT INTO ${TABLE} (email, api_key, quota_bytes, max_file_bytes)
+  return subscriber((await q(`INSERT INTO ${TABLE} (email, api_key, quota_bytes, max_file_bytes)
     VALUES ($1, $2, $3, $4) RETURNING ${COLUMNS}`, [email, hashKey(key), quota, maxFile]))[0]);
 }
 
@@ -117,16 +144,16 @@ export async function registerFree(value) {
 
 const DAYS = 30;
 /** Admin, after a payment: set the plan and give 30 more days. */
-export async function activate({ email: value, plan, newKey: replace, active = true }) {
+export async function activate({ email: value, plan, newKey: replace, active = true }, q = query) {
   const email = cleanEmail(value);
   if (!Object.hasOwn(PLANS, plan)) throw new SaasError(400, 'plan must be starter, pro or business');
   let key;
-  const exists = (await query(`SELECT id FROM ${TABLE} WHERE email = $1`, [email]))[0];
-  if (!exists) await insert(email, (key = newKey()));
+  const exists = (await q(`SELECT id FROM ${TABLE} WHERE email = $1`, [email]))[0];
+  if (!exists) await insert(email, (key = newKey()), q);
   else if (replace === true) key = newKey();
   const { quota, maxFile, price } = PLANS[plan];
   // renewing the same plan early keeps the days already paid for; the free plan never expires
-  const [row] = await query(`UPDATE ${TABLE} SET
+  const [row] = await q(`UPDATE ${TABLE} SET
       expires_at = CASE WHEN $7 THEN NULL
         WHEN plan = $2 AND expires_at > ${NOW} THEN expires_at + make_interval(days => ${DAYS})
         ELSE ${NOW} + make_interval(days => ${DAYS}) END,

@@ -26,3 +26,13 @@ code{padding:4px 8px;word-break:break-all;display:block}
 .bar div{height:100%;background:var(--gold);width:0}
 .msg{color:#f87171;min-height:1.2em}
 .row{display:flex;flex-wrap:wrap;gap:10px}
+dialog{width:min(480px,calc(100vw - 24px));max-height:92vh;background:var(--card);color:var(--text);border:1px solid var(--gold);border-radius:16px;padding:20px}
+dialog::backdrop{background:#000b}
+.dialog-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px}
+.dialog-head .ghost{padding:4px 12px}
+.option{border:1px solid var(--line);border-radius:12px;padding:14px;margin-top:12px}
+.option h3{margin:0;font-size:1rem}
+div.option>button{margin-top:10px;width:100%}
+a.btn{display:block;text-align:center;text-decoration:none}
+.payment{border-top:1px solid var(--line);padding:14px 0 4px}
+.unit{display:inline-block}

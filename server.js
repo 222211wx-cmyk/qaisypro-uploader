@@ -12,11 +12,14 @@ import { pipeline } from 'stream/promises';
 import { spawn } from 'child_process';
 import unzipper from 'unzipper';
 import { CORS_ORIGINS, PERMIT_TYPES, rateLimit, requireApiKey, requireUploader, claimUpload, adminRoutes, hasSession } from './auth.js';
+import { paymentRoutes } from './payments.js';
 import { PLANS, UPGRADE_URL, SaasError, paymentRequired, assertCanUpload, charge, refund, registerFree, activate, describe, findByKey, KEY_PREFIX } from './saas.js';
 import { S3Client, PutObjectCommand, CreateMultipartUploadCommand, UploadPartCommand, CompleteMultipartUploadCommand, AbortMultipartUploadCommand, DeleteObjectCommand } from '@aws-sdk/client-s3';
 
 const app = express();
 app.disable('x-powered-by');
+// Stripe signs the exact bytes it sent, so this one route keeps the raw body
+app.use('/api/webhooks/stripe', express.raw({ type: () => true, limit: '1mb' }));
 app.use(express.json());
 
 app.use((req, res, next) => {
@@ -478,12 +481,16 @@ const api = (handler) => async (req, res) => {
 
 const signups = new Map(); // ip -> { count, until }
 const SIGNUPS_PER_DAY = 5;
-app.post('/api/saas/register-free', api(async (req, res) => {
+// counts every new account, whether it comes from the free plan or a payment
+function takeSignup(req) {
   const ip = req.get('x-real-ip') || req.socket.remoteAddress, now = Date.now();
   let tries = signups.get(ip);
   if (!tries || tries.until < now) signups.set(ip, (tries = { count: 0, until: now + 24 * HOUR }));
   if (tries.count >= SIGNUPS_PER_DAY) throw new UserError(429, 'Too many new accounts from this address, try again tomorrow');
   tries.count++;
+}
+app.post('/api/saas/register-free', api(async (req, res) => {
+  takeSignup(req);
   res.status(201).json({ success: true, ...await registerFree(req.body?.email) });
 }));
 
@@ -494,17 +501,10 @@ app.get('/api/saas/me', api(async (req, res) => {
   res.json({ success: true, ...describe(subscriber), upgrade: UPGRADE_URL });
 }));
 
-// what the pricing page shows; payment links come from the service variables
-const webLink = (value) => (/^https:\/\//.test(value || '') ? value : '');
-app.get('/api/saas/plans', (_req, res) => {
-  res.json({
-    plans: Object.entries(PLANS).map(([id, p]) => ({ id, price: p.price, quota_bytes: p.quota, max_file_bytes: p.maxFile })),
-    pay: { pro: webLink(process.env.PAY_URL_PRO), business: webLink(process.env.PAY_URL_BUSINESS), contact: process.env.PAY_CONTACT || '' },
-  });
-});
-
 app.post('/api/admin/subscribers', (req, res, next) => (hasSession(req) ? next() : res.status(401).json({ success: false, error: 'Unauthorized' })),
   api(async (req, res) => res.json({ success: true, ...await activate(req.body || {}) })));
+
+paymentRoutes(app, { api, takeSignup });
 
 for (const page of ['pricing', 'account', 'admin-subscribers']) {
   app.get(`/${page}`, (_req, res) => res.sendFile(`${page}.html`, { root: 'public' }));

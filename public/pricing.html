@@ -41,7 +41,38 @@
     <button type="button" data-buy="business">اشترك الآن</button>
   </section>
 </div>
-<div class="card" id="buy" hidden role="status"></div>
+<dialog id="pay" aria-labelledby="payTitle">
+  <div class="dialog-head"><h2 id="payTitle"></h2><button type="button" class="ghost" id="closePay" aria-label="إغلاق">✕</button></div>
+  <label for="payEmail">بريدك الإلكتروني</label>
+  <input type="email" id="payEmail" autocomplete="email" dir="ltr">
+  <p class="msg" id="payMsg" role="alert"></p>
+  <div id="options">
+    <form id="cryptoForm" class="option">
+      <h3>1) الدولار الرقمي <bdi class="unit" dir="ltr">(<span id="coins"></span> - RedotPay)</bdi></h3>
+      <p>أرسل <strong id="amount" dir="ltr"></strong> إلى هذا العنوان، على شبكة <strong id="network"></strong> فقط:</p>
+      <code id="wallet"></code>
+      <button type="button" class="ghost" id="copyWallet">نسخ العنوان</button>
+      <input id="tx" required dir="ltr" autocomplete="off" placeholder="Transaction ID / TxHash" aria-label="رقم أو رابط عملية التحويل">
+      <button>تأكيد إرسال الدفعة</button>
+    </form>
+    <div class="option" id="cardOption">
+      <h3>2) البطاقة البنكية (Stripe)</h3>
+      <button type="button" id="cardPay">ادفع بالبطاقة</button>
+    </div>
+    <p id="noPay" hidden>الدفع غير مفتوح بعد. ابدأ بالباقة المجانية وعد قريباً.</p>
+  </div>
+  <div id="done" hidden>
+    <p id="doneText"></p>
+    <div id="newKeyBox" hidden>
+      <p><strong>هذا مفتاحك. انسخه الآن، لن يظهر مرة أخرى.</strong> تُرفع باقته بعد تأكيد الدفع.</p>
+      <code id="buyerKey"></code>
+      <button type="button" id="copyBuyerKey">نسخ المفتاح</button>
+    </div>
+    <p id="existing" hidden>هذا البريد له حساب من قبل، والدفع يرقيه. إن لم تكن أنت من أنشأه، راسلنا قبل الدفع.</p>
+    <a class="btn" id="goPay" hidden rel="noopener">متابعة إلى صفحة الدفع</a>
+  </div>
+  <p class="muted" id="contact" hidden>للمساعدة: <bdi id="contactValue"></bdi></p>
+</dialog>
 </main>
 <script src="/saas-common.js"></script>
 <script>
@@ -61,22 +92,68 @@ $('register').onsubmit = async (e) => {
     $('registerMsg').textContent = err.status === 409 ? 'هذا البريد مسجل من قبل.' : err.status === 400 ? 'البريد الإلكتروني غير صحيح.' : err.message;
   } finally { button.disabled = false; }
 };
+let plan, info;
+const NAMES = { pro: 'Creator Pro', business: 'API Business' };
+const fail = (err) => {
+  $('payMsg').textContent = err.status === 400 ? 'تأكد من البريد ورقم العملية.' : err.status === 409 ? 'رقم العملية هذا مستعمل من قبل.' : err.message;
+};
 for (const button of document.querySelectorAll('[data-buy]')) {
   button.onclick = async () => {
-    const box = $('buy');
-    box.hidden = false; box.textContent = '...';
+    plan = button.dataset.buy;
+    $('payMsg').textContent = ''; $('done').hidden = true; $('options').hidden = true; $('tx').value = '';
+    $('payTitle').textContent = NAMES[plan];
+    $('pay').showModal();
     try {
-      const { pay } = await api('/api/saas/plans');
-      const link = pay[button.dataset.buy];
-      box.textContent = link || pay.contact
-        ? 'بعد الدفع يُفعَّل اشتراكك 30 يوماً على بريدك الإلكتروني. استعمل نفس البريد في الدفع.'
-        : 'الدفع غير مفتوح بعد. ابدأ بالباقة المجانية وعد قريباً.';
-      if (link) { const a = document.createElement('a'); a.href = link; a.target = '_blank'; a.rel = 'noopener'; a.textContent = 'صفحة الدفع'; a.className = 'btn'; const p = document.createElement('p'); p.append(a); box.append(p); }
-      if (pay.contact) { const p = document.createElement('p'); p.textContent = 'للدفع أو للمساعدة: '; const b = document.createElement('bdi'); b.textContent = pay.contact; p.append(b); box.append(p); }
-    } catch (err) { box.textContent = err.message; }
-    box.scrollIntoView({ block: 'nearest' });
+      info = await api('/api/saas/plans');
+    } catch (err) { return fail(err); }
+    $('options').hidden = false;
+    const price = info.plans.find((p) => p.id === plan).price;
+    $('cryptoForm').hidden = !info.crypto;
+    if (info.crypto) {
+      $('coins').textContent = /trc|tron/i.test(info.crypto.network) ? 'USDT' : 'USDC / USDT';
+      $('amount').textContent = `${price} USD`;
+      $('network').textContent = info.crypto.network || '?';
+      $('wallet').textContent = info.crypto.address;
+    }
+    $('cardOption').hidden = !info.card[plan];
+    $('noPay').hidden = Boolean(info.crypto || info.card[plan]);
+    $('contact').hidden = !info.contact;
+    $('contactValue').textContent = info.contact;
   };
 }
+$('closePay').onclick = () => $('pay').close();
+$('copyWallet').onclick = () => copy($('copyWallet'), info.crypto.address);
+function finished(text, key) {
+  $('options').hidden = true; $('done').hidden = false;
+  $('doneText').textContent = text;
+  $('newKeyBox').hidden = !key;
+  $('existing').hidden = Boolean(key);
+  $('goPay').hidden = true;
+  if (key) {
+    sessionStorage.setItem('titan_key', key);
+    $('buyerKey').textContent = key;
+    $('copyBuyerKey').onclick = () => copy($('copyBuyerKey'), key);
+  }
+}
+async function send(button, url, body) {
+  $('payMsg').textContent = '';
+  if (!$('payEmail').value || !$('payEmail').checkValidity()) { $('payMsg').textContent = 'أدخل بريدك الإلكتروني أولاً.'; $('payEmail').focus(); return null; }
+  button.disabled = true;
+  try { return await post(url, { plan, email: $('payEmail').value, ...body }); }
+  catch (err) { fail(err); return null; }
+  finally { button.disabled = false; }
+}
+$('cryptoForm').onsubmit = async (e) => {
+  e.preventDefault();
+  const data = await send(e.submitter, '/api/saas/submit-crypto-payment', { tx_hash: $('tx').value });
+  if (data) finished('وصلنا طلبك. نفعّل الاشتراك بعد التحقق من التحويل.', data.api_key);
+};
+$('cardPay').onclick = async () => {
+  const data = await send($('cardPay'), '/api/saas/checkout', {});
+  if (!data) return;
+  finished('بعد الدفع يُرفع حسابك تلقائياً.', data.api_key);
+  $('goPay').href = data.url; $('goPay').hidden = false;
+};
 </script>
 </body>
 </html>
