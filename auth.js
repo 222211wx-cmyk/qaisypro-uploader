@@ -1,10 +1,13 @@
 // Who may upload: a server holding TITAN_API_KEY or a JWT signed with
 // TITAN_JWT_SECRET, a browser holding a permit the GDNA server signed for one
 // logged-in user and one file, the admin session, or a trusted origin that also
-// sends TITAN_INTERNAL_SECRET. Every check fails closed when its secret is not set.
+// sends TITAN_INTERNAL_SECRET. All of these are unlimited. Outside users send a
+// titan_live_ key instead and are held to their plan (saas.js).
+// Every check fails closed when its secret is not set.
 import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
+import { KEY_PREFIX, UPGRADE_URL, findByKey, assertActive } from './saas.js';
 
 const env = (name) => process.env[name] || '';
 const hmac = (key, data) => crypto.createHmac('sha256', key).update(data).digest('base64url');
@@ -59,7 +62,7 @@ function readPermit(token) {
 const sessionKey = () => (env('TITAN_ADMIN_PASSWORD') && env('TITAN_ADMIN_SESSION_SECRET')
   ? `${env('TITAN_ADMIN_SESSION_SECRET')}\n${env('TITAN_ADMIN_PASSWORD')}` : ''); // a new password signs everyone out
 
-function hasSession(req) {
+export function hasSession(req) {
   const key = sessionKey();
   if (!key) return false;
   // SameSite alone still lets sister subdomains post with the cookie
@@ -72,17 +75,39 @@ function hasSession(req) {
 
 const hasApiKey = (req) => isApiKey(req.get('x-api-key')) || isApiKey(bearerOf(req));
 
-export const requireApiKey = (req, res, next) => (hasApiKey(req) ? next() : deny(res, 401, 'Unauthorized'));
+const subscriberKey = (req) => [bearerOf(req), req.get('x-api-key')].find((k) => k?.startsWith(KEY_PREFIX));
+
+// sets req.subscriber; anything that is not a known key is 401, a lapsed plan is 402
+async function asSubscriber(req, res, next, key) {
+  try {
+    req.subscriber = await findByKey(key);
+    if (!req.subscriber) return deny(res, 401, 'Unauthorized');
+    assertActive(req.subscriber); // quota is checked against the size, on chunk and finish
+    next();
+  } catch (e) {
+    if (!e.status) console.error(e);
+    res.status(e.status || 500).json({ success: false, error: e.status ? e.message : 'Server error', ...(e.status === 402 ? { upgrade: UPGRADE_URL } : {}) });
+  }
+}
+
+export function requireApiKey(req, res, next) {
+  if (hasApiKey(req)) return next();
+  const key = subscriberKey(req);
+  return key ? asSubscriber(req, res, next, key) : deny(res, 401, 'Unauthorized');
+}
 
 // Runs before any body is written to disk.
 export function requireUploader(req, res, next) {
   const bearer = bearerOf(req);
+  if (isApiKey(bearer) || isApiKey(req.get('x-api-key'))) return next();
+  const key = subscriberKey(req);
+  if (key) return asSubscriber(req, res, next, key);
   if (bearer) {
-    if (isApiKey(bearer) || validJwt(bearer)) return next();
+    if (validJwt(bearer)) return next();
     req.permit = readPermit(bearer);
     return req.permit ? next() : deny(res, 401, 'Upload permit invalid or expired');
   }
-  if (hasApiKey(req) || hasSession(req) || isInternal(req)) return next();
+  if (hasSession(req) || isInternal(req)) return next();
   return deny(res, 401, 'Unauthorized');
 }
 

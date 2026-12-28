@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>الأسعار - TITAN</title>
+<link rel="stylesheet" href="/saas.css">
+</head>
+<body>
+<main>
+<nav><a class="brand" href="/pricing">QaisyPro • TITAN</a><span><a href="/pricing">الأسعار</a> &nbsp; <a href="/account">حسابي</a></span></nav>
+<h1>الباقات</h1>
+<p class="muted">ارفع ملفاتك واحصل على روابط سريعة، من المتصفح أو من تطبيقك.</p>
+<div class="plans">
+  <section class="card">
+    <h2>Starter</h2>
+    <div class="price">$0 <small>/ شهرياً</small></div>
+    <ul><li>1GB تخزين</li><li>حد أقصى 100MB للملف</li><li>تقطيع ذكي 2MB</li></ul>
+    <button type="button" id="startFree">ابدأ مجاناً واحصل على مفتاحك</button>
+    <form id="register" hidden>
+      <input type="email" id="email" required autocomplete="email" placeholder="بريدك الإلكتروني" aria-label="البريد الإلكتروني">
+      <button>إنشاء المفتاح</button>
+      <p class="msg" id="registerMsg" role="alert"></p>
+    </form>
+    <div id="created" hidden>
+      <p><strong>هذا مفتاحك. انسخه الآن، لن يظهر مرة أخرى.</strong></p>
+      <code id="key"></code>
+      <div class="row" style="margin-top:10px"><button type="button" id="copyKey">نسخ المفتاح</button><a href="/account">افتح لوحتي</a></div>
+    </div>
+  </section>
+  <section class="card hot">
+    <h2>Creator Pro</h2>
+    <div class="price">$9 <small>/ شهرياً</small></div>
+    <ul><li>100GB تخزين</li><li>حد أقصى 2GB للملف</li><li>فك ضغط ZIP</li><li>ضغط 1080p</li></ul>
+    <button type="button" data-buy="pro">اشترك الآن</button>
+  </section>
+  <section class="card">
+    <h2>API Business</h2>
+    <div class="price">$29 <small>/ شهرياً</small></div>
+    <ul><li>500GB تخزين</li><li>مفتاح API كامل للربط في المواقع والتطبيقات</li><li>أولوية معالجة</li></ul>
+    <button type="button" data-buy="business">اشترك الآن</button>
+  </section>
+</div>
+<div class="card" id="buy" hidden role="status"></div>
+</main>
+<script src="/saas-common.js"></script>
+<script>
+$('startFree').onclick = () => { $('startFree').hidden = true; $('register').hidden = false; $('email').focus(); };
+$('register').onsubmit = async (e) => {
+  e.preventDefault();
+  $('registerMsg').textContent = '';
+  const button = $('register').querySelector('button');
+  button.disabled = true;
+  try {
+    const data = await post('/api/saas/register-free', { email: $('email').value });
+    sessionStorage.setItem('titan_key', data.api_key);
+    $('key').textContent = data.api_key;
+    $('copyKey').onclick = () => copy($('copyKey'), data.api_key);
+    $('register').hidden = true; $('created').hidden = false;
+  } catch (err) {
+    $('registerMsg').textContent = err.status === 409 ? 'هذا البريد مسجل من قبل.' : err.status === 400 ? 'البريد الإلكتروني غير صحيح.' : err.message;
+  } finally { button.disabled = false; }
+};
+for (const button of document.querySelectorAll('[data-buy]')) {
+  button.onclick = async () => {
+    const box = $('buy');
+    box.hidden = false; box.textContent = '...';
+    try {
+      const { pay } = await api('/api/saas/plans');
+      const link = pay[button.dataset.buy];
+      box.textContent = link || pay.contact
+        ? 'بعد الدفع يُفعَّل اشتراكك 30 يوماً على بريدك الإلكتروني. استعمل نفس البريد في الدفع.'
+        : 'الدفع غير مفتوح بعد. ابدأ بالباقة المجانية وعد قريباً.';
+      if (link) { const a = document.createElement('a'); a.href = link; a.target = '_blank'; a.rel = 'noopener'; a.textContent = 'صفحة الدفع'; a.className = 'btn'; const p = document.createElement('p'); p.append(a); box.append(p); }
+      if (pay.contact) { const p = document.createElement('p'); p.textContent = 'للدفع أو للمساعدة: '; const b = document.createElement('bdi'); b.textContent = pay.contact; p.append(b); box.append(p); }
+    } catch (err) { box.textContent = err.message; }
+    box.scrollIntoView({ block: 'nearest' });
+  };
+}
+</script>
+</body>
+</html>

@@ -11,7 +11,8 @@ import path from 'path';
 import { pipeline } from 'stream/promises';
 import { spawn } from 'child_process';
 import unzipper from 'unzipper';
-import { CORS_ORIGINS, PERMIT_TYPES, rateLimit, requireApiKey, requireUploader, claimUpload, adminRoutes } from './auth.js';
+import { CORS_ORIGINS, PERMIT_TYPES, rateLimit, requireApiKey, requireUploader, claimUpload, adminRoutes, hasSession } from './auth.js';
+import { PLANS, UPGRADE_URL, SaasError, paymentRequired, assertCanUpload, charge, refund, registerFree, activate, describe, findByKey, KEY_PREFIX } from './saas.js';
 import { S3Client, PutObjectCommand, CreateMultipartUploadCommand, UploadPartCommand, CompleteMultipartUploadCommand, AbortMultipartUploadCommand, DeleteObjectCommand } from '@aws-sdk/client-s3';
 
 const app = express();
@@ -28,7 +29,7 @@ app.use((req, res, next) => {
   if (req.method === 'OPTIONS') return res.sendStatus(200);
   next();
 });
-app.use(['/api/upload', '/api/qaisypro'], rateLimit);
+app.use(['/api/upload', '/api/qaisypro', '/api/saas'], rateLimit);
 
 const Bucket = process.env.R2_BUCKET;
 const MB = 1024 * 1024;
@@ -44,12 +45,17 @@ const ALLOWED_EXTENSIONS = ['.mp4', '.mov', '.webm', '.m4v', '.mp3', '.m4a', '.w
 const allowed = (name) => ALLOWED_EXTENSIONS.includes(path.extname(name).toLowerCase());
 
 // an error whose message is safe to show; everything else stays in the log
-class UserError extends Error {
-  constructor(status, message) { super(message); this.status = status; }
-}
+const UserError = SaasError;
 const sendError = (res, e) => {
   if (!(e instanceof UserError)) console.error(e);
-  res.status(e instanceof UserError ? e.status : 500).json({ success: false, error: e instanceof UserError ? e.message : 'Upload processing failed' });
+  const status = e instanceof UserError ? e.status : 500;
+  res.status(status).json({ success: false, error: e instanceof UserError ? e.message : 'Upload processing failed', ...(status === 402 ? { upgrade: UPGRADE_URL } : {}) });
+};
+// ZIP extraction and 1080p are part of the paid plans
+const assertFeatures = (subscriber, name, quality) => {
+  if (!subscriber || PLANS[subscriber.plan].paidFeatures) return;
+  if (name.toLowerCase().endsWith('.zip')) throw paymentRequired('ZIP extraction needs a paid plan');
+  if (quality === '1080p') throw paymentRequired('1080p needs a paid plan');
 };
 
 const s3 = new S3Client({
@@ -92,7 +98,17 @@ const typeOf = (name) => TYPES[path.extname(name).slice(1).toLowerCase()] || 'ap
 const linkFor = (stamp, name) => `${CDN_URL}/qaisypro/${stamp}-${name.split('/').map(encodeURIComponent).join('/')}`;
 
 // Optional 1080p / 720p / 480p copy. The number is the short side, so portrait video works too; never upscales.
-let transcodeQueue = Promise.resolve();
+// One transcode at a time, so uploads keep being served. Higher priority goes first.
+const transcodeQueue = [];
+let transcoding = false;
+async function nextTranscode() {
+  if (transcoding || !transcodeQueue.length) return;
+  transcoding = true;
+  const { run, resolve, reject } = transcodeQueue.shift();
+  await run().then(resolve, reject);
+  transcoding = false;
+  nextTranscode();
+}
 // Studio edits (trim, speed, filter, format, mute). Only known values ever reach ffmpeg.
 const FILTERS = {
   bw: 'hue=s=0',
@@ -114,7 +130,7 @@ function cleanEdits(e) {
   return out.start || out.end || out.speed !== 1 || out.filter || out.crop || out.mute ? out : null;
 }
 
-function transcode(input, output, side, edits) {
+function transcode(input, output, side, edits, priority) {
   const run = () => new Promise((resolve, reject) => {
     const scale = `scale=w='if(gt(iw,ih),-2,trunc(min(iw,${side})/2)*2)':h='if(gt(iw,ih),trunc(min(ih,${side})/2)*2,-2)'`;
     const { start = 0, end = 0, speed = 1, filter, crop, mute } = edits || {};
@@ -135,9 +151,23 @@ function transcode(input, output, side, edits) {
     ff.on('error', reject);
     ff.on('close', (code) => (code === 0 ? resolve() : reject(new Error(`ffmpeg ${code}: ${err}`))));
   });
-  const job = transcodeQueue.then(run); // one at a time, so uploads keep being served
-  transcodeQueue = job.catch(() => {});
-  return job;
+  return new Promise((resolve, reject) => {
+    const behind = transcodeQueue.findIndex((q) => q.priority < priority);
+    transcodeQueue.splice(behind < 0 ? transcodeQueue.length : behind, 0, { run, resolve, reject, priority });
+    nextTranscode();
+  });
+}
+
+// a subscriber pays for what actually lands in R2
+async function uploadFile(Key, file, subscriber) {
+  const bytes = fs.statSync(file).size;
+  if (subscriber) await charge(subscriber.id, bytes);
+  try {
+    await titanUpload(Key, fs.createReadStream(file));
+  } catch (e) {
+    if (subscriber) await refund(subscriber.id, bytes);
+    throw e;
+  }
 }
 
 async function titanUpload(Key, stream) {
@@ -167,7 +197,7 @@ async function titanUpload(Key, stream) {
 
 // Every entry is checked before anything is uploaded; the byte count is then
 // enforced on the real data, because a ZIP can lie about its sizes.
-async function publishZip(file, stamp) {
+async function publishZip(file, stamp, subscriber) {
   const zip = await unzipper.Open.file(file).catch(() => { throw new UserError(415, 'Invalid ZIP file'); });
   const entries = [];
   let declared = 0;
@@ -182,6 +212,8 @@ async function publishZip(file, stamp) {
   const tooBig = () => new UserError(413, 'ZIP is too large when extracted');
   if (declared > MAX_EXTRACT_BYTES) throw tooBig();
   if (!entries.length) throw new UserError(415, 'ZIP has no files to publish');
+  if (subscriber) await charge(subscriber.id, declared);
+  const limit = subscriber ? declared : MAX_EXTRACT_BYTES;
   let extracted = 0;
   const keys = [];
   try {
@@ -189,7 +221,7 @@ async function publishZip(file, stamp) {
       const Key = `qaisypro/${stamp}-${n}`;
       await titanUpload(Key, (async function* () {
         for await (const c of e.stream()) {
-          if ((extracted += c.length) > MAX_EXTRACT_BYTES) throw tooBig();
+          if ((extracted += c.length) > limit) throw tooBig();
           yield c;
         }
       })());
@@ -198,8 +230,10 @@ async function publishZip(file, stamp) {
   } catch (err) {
     // all or nothing
     await Promise.all(keys.map((Key) => s3.send(new DeleteObjectCommand({ Bucket, Key })).catch(() => {})));
+    if (subscriber) await refund(subscriber.id, declared);
     throw err;
   }
+  if (subscriber && extracted < declared) await refund(subscriber.id, declared - extracted);
   return entries.map(([n]) => n);
 }
 
@@ -224,7 +258,17 @@ const uploadChunk = multer({ dest: incomingDir, limits: { fileSize: UPLOAD_CHUNK
 const jobs = new Map(); // uploadId -> running publish
 const failures = new Map(); // uploadId -> last publish error
 
-const chunkDir = (id) => (typeof id === 'string' && /^(?!_)[A-Za-z0-9_-]{1,80}$/.test(id) ? path.join(chunksDir, id) : null);
+// Each subscriber has a private folder, so an upload id cannot reach anyone else's chunks.
+const subscriberDir = (subscriber) => path.join(chunksDir, `_sub-${subscriber.id}`);
+const chunkDir = (id, subscriber) => (typeof id === 'string' && /^(?!_)[A-Za-z0-9_-]{1,80}$/.test(id)
+  ? path.join(subscriber ? subscriberDir(subscriber) : chunksDir, id) : null);
+// bytes a subscriber has waiting on this disk, apart from one upload
+const pendingBytes = (subscriber, except) => {
+  const root = subscriberDir(subscriber);
+  if (!fs.existsSync(root)) return 0;
+  return fs.readdirSync(root).map((n) => path.join(root, n)).filter((d) => d !== except)
+    .reduce((sum, d) => sum + listChunks(d).reduce((s, i) => s + chunkSize(d, i), 0), 0);
+};
 const listChunks = (dir) => (fs.existsSync(dir) ? fs.readdirSync(dir).filter((f) => /^\d+\.part$/.test(f)).map((f) => parseInt(f, 10)).sort((a, b) => a - b) : []);
 const chunkSize = (dir, i) => fs.statSync(path.join(dir, `${i}.part`)).size;
 const removeChunks = (dir) => { for (const i of listChunks(dir)) fs.rmSync(path.join(dir, `${i}.part`), { force: true }); };
@@ -234,13 +278,15 @@ const readDone = (dir) => { try { return JSON.parse(fs.readFileSync(path.join(di
 const HOUR = 3600e3;
 const olderThan = (p, age) => Date.now() - fs.statSync(p).mtimeMs > age;
 const prune = (p, age) => { try { if (olderThan(p, age)) fs.rmSync(p, { recursive: true, force: true }); } catch {} };
+const sweepUpload = (p) => { if (!jobs.has(p)) prune(p, fs.existsSync(path.join(p, 'done.json')) ? 7 * 24 * HOUR : 12 * HOUR); };
 const sweep = () => {
   try {
     for (const n of fs.readdirSync(chunksDir)) {
       const p = path.join(chunksDir, n);
       if (n === '_incoming') fs.readdirSync(p).forEach((f) => prune(path.join(p, f), 12 * HOUR));
       else if (n === '_permits') fs.readdirSync(p).forEach((f) => prune(path.join(p, f), 7 * 24 * HOUR));
-      else if (!jobs.has(n)) prune(p, fs.existsSync(path.join(p, 'done.json')) ? 7 * 24 * HOUR : 12 * HOUR);
+      else if (n.startsWith('_sub-')) fs.readdirSync(p).forEach((u) => sweepUpload(path.join(p, u)));
+      else sweepUpload(p);
     }
   } catch (e) { console.error(e); }
 };
@@ -251,7 +297,7 @@ app.post('/api/upload/chunk', requireUploader, uploadChunk.single('chunk'), (req
   const drop = () => { if (req.file) fs.rmSync(req.file.path, { force: true }); };
   const refuse = (status, error) => { drop(); res.status(status).json({ success: false, error }); };
   try {
-    const dir = chunkDir(req.body.uploadId);
+    const dir = chunkDir(req.body.uploadId, req.subscriber);
     const index = Number(req.body.index);
     if (!dir || !req.file || !Number.isInteger(index) || index < 0 || index >= MAX_CHUNKS) return refuse(400, 'Bad chunk');
     const expected = req.get('x-chunk-sha256');
@@ -263,6 +309,12 @@ app.post('/api/upload/chunk', requireUploader, uploadChunk.single('chunk'), (req
     const total = listChunks(dir).filter((i) => i !== index).reduce((sum, i) => sum + chunkSize(dir, i), 0) + req.file.size;
     if (total > MAX_UPLOAD_BYTES) return refuse(413, 'File too large');
     if (req.permit && total > req.permit.max) return refuse(403, 'File larger than permitted');
+    if (req.subscriber) {
+      assertCanUpload(req.subscriber, total);
+      // unfinished uploads may not pile up past the plan either
+      const room = Math.min(req.subscriber.quota_bytes - req.subscriber.used_bytes, 2 * req.subscriber.max_file_bytes);
+      if (pendingBytes(req.subscriber, dir) + total > room) throw paymentRequired('Unfinished uploads already fill your plan');
+    }
     fs.mkdirSync(dir, { recursive: true });
     fs.renameSync(req.file.path, path.join(dir, `${index}.part`));
     res.json({ success: true, chunk: index });
@@ -276,19 +328,19 @@ app.post('/api/upload/chunk', requireUploader, uploadChunk.single('chunk'), (req
 app.get(['/api/upload/status/:uploadId', '/api/upload/status'], requireUploader, (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
   const id = req.params.uploadId ?? req.query.uploadId;
-  const dir = chunkDir(id);
+  const dir = chunkDir(id, req.subscriber);
   if (!dir) return res.status(400).json({ success: false, error: 'Bad uploadId' });
   try {
     if (req.permit && !claimUpload(req.permit, dir)) return res.status(403).json({ success: false, error: 'Permit does not cover this upload' });
     const uploadedChunks = listChunks(dir);
     const chunkSizes = Object.fromEntries(uploadedChunks.map((i) => [i, chunkSize(dir, i)]));
-    res.json({ uploadedChunks, chunkSizes, uploaded: uploadedChunks, processing: jobs.has(id), done: readDone(dir) });
+    res.json({ uploadedChunks, chunkSizes, uploaded: uploadedChunks, processing: jobs.has(dir), done: readDone(dir) });
   } catch (e) {
     sendError(res, e);
   }
 });
 
-async function publish(dir, { teamLink = 'hassania', fileName = 'clip.mp4', icon = 'video', signalMap = {}, quality, edits: rawEdits }) {
+async function publish(dir, subscriber, { teamLink = 'hassania', fileName = 'clip.mp4', icon = 'video', signalMap = {}, quality, edits: rawEdits }) {
   let name = safeName(fileName) || 'file';
   const stamp = Date.now();
   const finalPath = path.join(incomingDir, `${stamp}-${path.basename(dir)}`);
@@ -299,14 +351,15 @@ async function publish(dir, { teamLink = 'hassania', fileName = 'clip.mp4', icon
     const uploaded = [];
     let qualityFailed = false;
     if (name.toLowerCase().endsWith('.zip')) {
-      uploaded.push(...await publishZip(finalPath, stamp));
+      uploaded.push(...await publishZip(finalPath, stamp, subscriber));
     } else {
       let source = finalPath;
       const side = { '1080p': 1080, '720p': 720, '480p': 480 }[quality];
       const edits = cleanEdits(rawEdits);
       if ((side || edits) && typeOf(name).startsWith('video/')) {
         try {
-          await transcode(finalPath, `${finalPath}.mp4`, side || 4320, edits);
+          // GDNA and Zenith are never queued behind outside users
+          await transcode(finalPath, `${finalPath}.mp4`, side || 4320, edits, subscriber ? PLANS[subscriber.plan].priority : 1);
           source = `${finalPath}.mp4`;
           name = `${name.slice(0, name.length - path.extname(name).length)}-${side ? quality : 'edit'}.mp4`;
         } catch (e) {
@@ -316,7 +369,7 @@ async function publish(dir, { teamLink = 'hassania', fileName = 'clip.mp4', icon
           qualityFailed = true;
         }
       }
-      await titanUpload(`qaisypro/${stamp}-${name}`, fs.createReadStream(source));
+      await uploadFile(`qaisypro/${stamp}-${name}`, source, subscriber);
       uploaded.push(name);
     }
     const urls = uploaded.map((n) => linkFor(stamp, n));
@@ -338,7 +391,7 @@ async function publish(dir, { teamLink = 'hassania', fileName = 'clip.mp4', icon
 app.post('/api/upload/finish', requireUploader, async (req, res) => {
   try {
     const { uploadId, total, size, async: later, fileName = 'clip.mp4' } = req.body;
-    const dir = chunkDir(uploadId);
+    const dir = chunkDir(uploadId, req.subscriber);
     if (!dir) return res.status(400).json({ success: false, error: 'Bad uploadId' });
     if (!Number.isInteger(total) || total < 1 || total > MAX_CHUNKS || !Number.isSafeInteger(size) || size < 0) {
       return res.status(400).json({ success: false, error: 'total and size are required' });
@@ -354,30 +407,48 @@ app.post('/api/upload/finish', requireUploader, async (req, res) => {
     if (!allowed(name)) return res.status(415).json({ success: false, error: 'File type not allowed' });
     const missingEnv = configured();
     if (missingEnv.length) return res.status(503).json({ success: false, error: `Missing env vars: ${missingEnv.join(', ')}` });
-    if (!jobs.has(uploadId)) {
-      if (later && failures.has(uploadId)) {
-        const error = failures.get(uploadId);
-        failures.delete(uploadId);
+    if (!jobs.has(dir)) {
+      if (later && failures.has(dir)) {
+        const error = failures.get(dir);
+        failures.delete(dir);
         return sendError(res, error);
+      }
+      if (req.subscriber) {
+        assertCanUpload(req.subscriber, size);
+        assertFeatures(req.subscriber, name, req.body.quality);
       }
       const have = listChunks(dir);
       const complete = have.length === total && have.every((v, i) => v === i)
         && have.reduce((sum, i) => sum + chunkSize(dir, i), 0) === size;
       if (!complete) return res.status(409).json({ success: false, error: 'Missing chunks', uploaded: have });
-      failures.delete(uploadId);
-      const job = publish(dir, req.body);
-      jobs.set(uploadId, job);
-      job.catch((e) => { console.error(e); failures.set(uploadId, e); }).finally(() => jobs.delete(uploadId));
+      failures.delete(dir);
+      const job = publish(dir, req.subscriber, req.body);
+      jobs.set(dir, job);
+      job.catch((e) => { console.error(e); failures.set(dir, e); }).finally(() => jobs.delete(dir));
     }
     if (later) return res.status(202).json({ success: true, processing: true });
-    res.json(await jobs.get(uploadId));
+    res.json(await jobs.get(dir));
   } catch (e) {
     sendError(res, e);
   }
 });
 
-const upload = multer({ dest: os.tmpdir(), limits: { fileSize: MAX_UPLOAD_BYTES + 1, files: 1 } });
-app.post('/api/qaisypro', requireApiKey, upload.single('file'), async (req, res) => {
+// the size limit is set before the body is read, from the caller's plan
+const busy = new Map(); // subscriber id -> direct uploads running
+function receiveFile(req, res, next) {
+  const s = req.subscriber;
+  if (s) {
+    if ((busy.get(s.id) || 0) >= 3) return res.status(429).json({ success: false, error: 'Too many uploads at once' });
+    busy.set(s.id, (busy.get(s.id) || 0) + 1);
+    res.once('close', () => busy.set(s.id, busy.get(s.id) - 1));
+  }
+  const limit = s ? Math.min(MAX_UPLOAD_BYTES, s.max_file_bytes, s.quota_bytes - s.used_bytes) : MAX_UPLOAD_BYTES;
+  multer({ dest: os.tmpdir(), limits: { fileSize: limit + 1, files: 1, fields: 5 } }).single('file')(req, res, (e) => {
+    if (e?.code === 'LIMIT_FILE_SIZE' && s) return sendError(res, paymentRequired('File is larger than your plan or remaining quota allows'));
+    next(e);
+  });
+}
+app.post('/api/qaisypro', requireApiKey, receiveFile, async (req, res) => {
   const file = req.file;
   try {
     const missing = configured();
@@ -385,10 +456,11 @@ app.post('/api/qaisypro', requireApiKey, upload.single('file'), async (req, res)
     if (!file) return res.status(400).json({ success: false, error: 'No file' });
     const name = safeName(file.originalname) || 'file';
     if (!allowed(name)) throw new UserError(415, 'File type not allowed');
+    if (req.subscriber) assertFeatures(req.subscriber, name);
     const stamp = Date.now();
     let uploaded = [name];
-    if (name.toLowerCase().endsWith('.zip')) uploaded = await publishZip(file.path, stamp);
-    else await titanUpload(`qaisypro/${stamp}-${name}`, fs.createReadStream(file.path));
+    if (name.toLowerCase().endsWith('.zip')) uploaded = await publishZip(file.path, stamp, req.subscriber);
+    else await uploadFile(`qaisypro/${stamp}-${name}`, file.path, req.subscriber);
     const urls = uploaded.map((n) => linkFor(stamp, n));
     res.json({ success: true, system: 'Qaisypro', mode: 'TITAN', team: 'CROSS-TEAM-ONE', uploaded, urls });
   } catch (e) {
@@ -397,6 +469,46 @@ app.post('/api/qaisypro', requireApiKey, upload.single('file'), async (req, res)
     if (file) fs.unlink(file.path, () => {});
   }
 });
+
+// --- subscriptions ---
+const api = (handler) => async (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  try { await handler(req, res); } catch (e) { sendError(res, e); }
+};
+
+const signups = new Map(); // ip -> { count, until }
+const SIGNUPS_PER_DAY = 5;
+app.post('/api/saas/register-free', api(async (req, res) => {
+  const ip = req.get('x-real-ip') || req.socket.remoteAddress, now = Date.now();
+  let tries = signups.get(ip);
+  if (!tries || tries.until < now) signups.set(ip, (tries = { count: 0, until: now + 24 * HOUR }));
+  if (tries.count >= SIGNUPS_PER_DAY) throw new UserError(429, 'Too many new accounts from this address, try again tomorrow');
+  tries.count++;
+  res.status(201).json({ success: true, ...await registerFree(req.body?.email) });
+}));
+
+app.get('/api/saas/me', api(async (req, res) => {
+  const key = /^Bearer (.+)$/.exec(req.get('authorization') || '')?.[1] || req.get('x-api-key') || '';
+  const subscriber = key.startsWith(KEY_PREFIX) && await findByKey(key);
+  if (!subscriber) throw new UserError(401, 'Unknown API key');
+  res.json({ success: true, ...describe(subscriber), upgrade: UPGRADE_URL });
+}));
+
+// what the pricing page shows; payment links come from the service variables
+const webLink = (value) => (/^https:\/\//.test(value || '') ? value : '');
+app.get('/api/saas/plans', (_req, res) => {
+  res.json({
+    plans: Object.entries(PLANS).map(([id, p]) => ({ id, price: p.price, quota_bytes: p.quota, max_file_bytes: p.maxFile })),
+    pay: { pro: webLink(process.env.PAY_URL_PRO), business: webLink(process.env.PAY_URL_BUSINESS), contact: process.env.PAY_CONTACT || '' },
+  });
+});
+
+app.post('/api/admin/subscribers', (req, res, next) => (hasSession(req) ? next() : res.status(401).json({ success: false, error: 'Unauthorized' })),
+  api(async (req, res) => res.json({ success: true, ...await activate(req.body || {}) })));
+
+for (const page of ['pricing', 'account', 'admin-subscribers']) {
+  app.get(`/${page}`, (_req, res) => res.sendFile(`${page}.html`, { root: 'public' }));
+}
 
 app.get('/download/:fileName', async (req, res) => {
   const fileName = safeName(req.params.fileName);
