@@ -6,6 +6,7 @@ async function api(url, options = {}) {
   if (!res?.ok) throw Object.assign(new Error(data?.error || 'تعذر الاتصال، عاود المحاولة'), { status: res?.status });
   return data;
 }
+const fileName = (url) => { const last = url.split('/').pop().replace(/^\d+-/, ''); try { return decodeURIComponent(last); } catch { return last; } };
 const post = (url, body) => api(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
 const copy = (button, text) => navigator.clipboard.writeText(text).then(() => {
   const label = button.textContent;

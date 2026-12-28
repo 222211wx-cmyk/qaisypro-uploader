@@ -35,6 +35,13 @@ async function ensureAccount(email, req, takeSignup) {
   return { id: account.id, api_key };
 }
 
+export function cleanSender(value) {
+  const address = String(value || '').trim();
+  if (!/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(address)) throw new SaasError(400, 'Invalid sender wallet address');
+  if (address === env('CRYPTO_WALLET_ADDRESS')) throw new SaasError(400, 'Enter your own wallet address, not ours');
+  return address;
+}
+
 // --- Stripe ---
 export function verifyStripe(body, header, secret, now = Date.now() / 1000) {
   const parts = String(header || '').split(',').map((p) => p.split('='));
@@ -84,14 +91,14 @@ export function paymentRoutes(app, { api, takeSignup }) {
 
   app.post('/api/saas/submit-crypto-payment', api(async (req, res) => {
     if (!wallet()) throw new SaasError(503, 'Crypto payment is not configured');
-    const plan = paidPlan(req.body?.plan), email = cleanEmail(req.body?.email), tx = cleanTx(req.body?.tx_hash);
+    const plan = paidPlan(req.body?.plan), email = cleanEmail(req.body?.email), tx = cleanTx(req.body?.tx_hash), sender = cleanSender(req.body?.sender_wallet);
     const [{ count }] = await query("SELECT count(*)::int AS count FROM titan.titan_payments WHERE email = $1 AND status = 'pending'", [email]);
     if (count >= 3) throw new SaasError(429, 'This email already has payments waiting for review');
     const [used] = await query("SELECT 1 AS used FROM titan.titan_payments WHERE tx_hash = $1 AND status = 'approved'", [tx]);
     if (used) throw new SaasError(409, 'This transaction was already used');
     const { api_key } = await ensureAccount(email, req, takeSignup);
-    await query(`INSERT INTO titan.titan_payments (email, plan, amount_usd, tx_hash)
-      VALUES ($1, $2, $3, $4) ON CONFLICT (email, tx_hash) DO NOTHING`, [email, plan, PLANS[plan].price, tx]);
+    await query(`INSERT INTO titan.titan_payments (email, plan, amount_usd, tx_hash, sender_wallet)
+      VALUES ($1, $2, $3, $4, $5) ON CONFLICT (email, tx_hash) DO NOTHING`, [email, plan, PLANS[plan].price, tx, sender]);
     res.status(201).json({ success: true, status: 'pending', ...(api_key ? { api_key } : {}) });
   }));
 
@@ -122,7 +129,7 @@ export function paymentRoutes(app, { api, takeSignup }) {
   const admin = (req, res, next) => (hasSession(req) ? next() : res.status(401).json({ success: false, error: 'Unauthorized' }));
 
   app.get('/api/admin/payments', admin, api(async (_req, res) => {
-    const payments = await query(`SELECT p.id, p.email, p.plan, p.amount_usd::float AS amount_usd, p.tx_hash, p.created_at,
+    const payments = await query(`SELECT p.id, p.email, p.plan, p.amount_usd::float AS amount_usd, p.tx_hash, p.sender_wallet, p.created_at,
         s.plan AS current_plan,
         (SELECT count(*)::int FROM titan.titan_payments o WHERE o.tx_hash = p.tx_hash AND o.id <> p.id) AS same_tx
       FROM titan.titan_payments p LEFT JOIN titan.titan_subscribers s ON s.email = p.email

@@ -45,7 +45,17 @@ const SCHEMA = `
   );
   CREATE UNIQUE INDEX IF NOT EXISTS titan_payments_sent_once ON titan.titan_payments (email, tx_hash);
   -- one transfer can activate one subscription only
-  CREATE UNIQUE INDEX IF NOT EXISTS titan_payments_used_once ON titan.titan_payments (tx_hash) WHERE status = 'approved';`;
+  CREATE UNIQUE INDEX IF NOT EXISTS titan_payments_used_once ON titan.titan_payments (tx_hash) WHERE status = 'approved';
+  ALTER TABLE titan.titan_payments ADD COLUMN IF NOT EXISTS sender_wallet TEXT;
+  CREATE TABLE IF NOT EXISTS titan.files (
+    id SERIAL PRIMARY KEY,
+    subscriber_id INTEGER REFERENCES ${TABLE} (id) ON DELETE SET NULL,
+    r2_key TEXT UNIQUE NOT NULL,
+    public_url TEXT NOT NULL,
+    size_bytes BIGINT NOT NULL,
+    created_at TIMESTAMP NOT NULL DEFAULT NOW()
+  );
+  CREATE INDEX IF NOT EXISTS titan_files_owner ON titan.files (subscriber_id, id DESC);`;
 
 let pool, ready;
 async function withDatabase(work) {

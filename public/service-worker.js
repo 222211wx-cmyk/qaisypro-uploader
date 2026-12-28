@@ -1,7 +1,7 @@
 // QaisyPro TITAN service worker: background upload, Background Sync, Background Fetch.
 importScripts('/upload-core.js');
 
-const CACHE = 'qaisypro-shell-v5';
+const CACHE = 'qaisypro-shell-v6';
 const SHELL = ['/', '/index.html', '/i18n.js', '/upload-core.js', '/upload-ui.js', '/embed.js', '/admin.js'];
 
 self.addEventListener('install', (e) => {
@@ -30,7 +30,7 @@ self.addEventListener('sync', (e) => {
   e.waitUntil((async () => {
     let pending = false;
     for (const job of await QU.all()) {
-      if (job.status !== 'waiting' && !(job.bg && job.status === 'uploading')) continue;
+      if (job.owner || (job.status !== 'waiting' && !(job.bg && job.status === 'uploading'))) continue;
       await QU.set(job.id, (j) => { j.status = 'uploading'; });
       await QU.run(job.id);
       if ((await QU.get(job.id))?.status === 'waiting') pending = true;

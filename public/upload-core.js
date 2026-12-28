@@ -68,7 +68,9 @@
     } catch {}
   }
 
-  const api = { CHUNK, closing: false, onchange: null };
+  // owner and token are set by /account. Jobs with an owner are left alone everywhere else.
+  const api = { CHUNK, closing: false, onchange: null, owner: null, token: null };
+  const mine = (j) => !j.owner || j.owner === api.owner;
 
   async function set(id, change) {
     let job;
@@ -89,12 +91,12 @@
     if (data.type === 'abort') running.get(data.id)?.abort();
   };
 
-  async function create(f, labels, quality = 'original', edits = null) {
+  async function create(f, labels, quality = 'original', edits = null, owner = null) {
     if (!TYPES.test(f.name)) throw new Error('File type not allowed');
     if (f.size > MAX_FILE) throw new Error('File too large (max 2 GB)');
     const job = {
       id: crypto.randomUUID(), name: f.name, size: f.size, type: f.type, modified: f.lastModified,
-      total: total(f.size), done: [], status: 'uploading', bg: false, speed: 0, created: Date.now(), labels, quality, edits,
+      total: total(f.size), done: [], status: 'uploading', bg: false, speed: 0, created: Date.now(), labels, quality, edits, ...(owner ? { owner } : {}),
     };
     await tx('jobs', 'readwrite', (s) => s.put(job));
     await saveFile(job.id, f);
@@ -118,7 +120,10 @@
   }
 
   // the studio's upload permit; read from the job each time because it is renewed during long uploads
-  const auth = async (id) => { const j = await get(id); return j?.permit ? { authorization: 'Bearer ' + j.permit } : {}; };
+  const auth = async (id) => {
+    const j = await get(id), token = j?.owner ? api.token : j?.permit;
+    return token ? { authorization: 'Bearer ' + token } : {};
+  };
   // "uploaded" = the chunks the server really holds, at the right size
   async function serverStatus(id, signal) {
     const s = await call('/api/upload/status/' + encodeURIComponent(id), { headers: await auth(id) }, signal);
@@ -154,7 +159,7 @@
 
   async function loop(id) {
     let j = await get(id);
-    if (!active(j)) return;
+    if (!active(j) || !mine(j)) return;
     const ac = new AbortController();
     running.set(id, ac);
     const { signal } = ac;

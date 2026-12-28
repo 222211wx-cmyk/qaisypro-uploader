@@ -41,6 +41,7 @@ function finished(j) {
 }
 
 QU.onchange = (j) => {
+  if (j.owner) return; // a subscriber's upload, handled on /account
   if (j.status === 'done') {
     if (!jobs.has(j.id)) return;
     jobs.delete(j.id); live.delete(j.id); dropBackup(j.id);
@@ -238,7 +239,7 @@ async function watch() {
 async function retryWaiting() {
   if (!navigator.onLine) return;
   for (const j of await QU.all()) {
-    if (j.status !== 'waiting' || !cutHere.has(j.id)) continue;
+    if (j.owner || j.status !== 'waiting' || !cutHere.has(j.id)) continue;
     await QU.set(j.id, (x) => { x.status = 'uploading'; });
     live.add(j.id); QU.run(j.id);
   }
@@ -255,7 +256,7 @@ document.addEventListener('visibilitychange', () => {
 
 // on open: offer to resume whatever was left unfinished
 async function restore() {
-  const saved = await QU.all();
+  const saved = (await QU.all()).filter((j) => !j.owner);
   for (const key of Object.keys(localStorage).filter((k) => k.startsWith(BACKUP))) {
     const b = JSON.parse(store.get(key) || 'null');
     if (!b || saved.some((j) => j.id === b.uploadId)) continue;

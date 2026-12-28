@@ -13,7 +13,8 @@ import { spawn } from 'child_process';
 import unzipper from 'unzipper';
 import { CORS_ORIGINS, PERMIT_TYPES, rateLimit, requireApiKey, requireUploader, claimUpload, adminRoutes, hasSession } from './auth.js';
 import { paymentRoutes } from './payments.js';
-import { PLANS, UPGRADE_URL, SaasError, paymentRequired, assertCanUpload, charge, refund, registerFree, activate, describe, findByKey, KEY_PREFIX } from './saas.js';
+import { fileRoutes, recordFiles, subscriberOf } from './files.js';
+import { PLANS, UPGRADE_URL, SaasError, paymentRequired, assertCanUpload, charge, refund, registerFree, activate, describe } from './saas.js';
 import { S3Client, PutObjectCommand, CreateMultipartUploadCommand, UploadPartCommand, CompleteMultipartUploadCommand, AbortMultipartUploadCommand, DeleteObjectCommand } from '@aws-sdk/client-s3';
 
 const app = express();
@@ -99,6 +100,10 @@ const TYPES = {
 const typeOf = (name) => TYPES[path.extname(name).slice(1).toLowerCase()] || 'application/octet-stream';
 // names with spaces, #, ? or Arabic letters must still give a link that can be copied and opened
 const linkFor = (stamp, name) => `${CDN_URL}/qaisypro/${stamp}-${name.split('/').map(encodeURIComponent).join('/')}`;
+const fileEntry = (stamp, name, size) => ({ key: `qaisypro/${stamp}-${name}`, url: linkFor(stamp, name), size });
+const dropObject = (Key) => s3.send(new DeleteObjectCommand({ Bucket, Key })).catch((e) => console.error('delete', Key, e.message));
+// GDNA and Zenith never wait for the database, so their record is made on the side
+const recordInternal = (files) => { recordFiles(null, files).catch((e) => console.error('file record failed', e.message)); };
 
 // Optional 1080p / 720p / 480p copy. The number is the short side, so portrait video works too; never upscales.
 // One transcode at a time, so uploads keep being served. Higher priority goes first.
@@ -162,19 +167,23 @@ function transcode(input, output, side, edits, priority) {
 }
 
 // a subscriber pays for what actually lands in R2
-async function uploadFile(Key, file, subscriber) {
+async function uploadFile(stamp, name, file, subscriber) {
   const bytes = fs.statSync(file).size;
+  const entry = fileEntry(stamp, name, bytes);
   if (subscriber) await charge(subscriber.id, bytes);
   try {
-    await titanUpload(Key, fs.createReadStream(file));
+    await titanUpload(entry.key, fs.createReadStream(file), subscriber);
+    if (subscriber) await recordFiles(subscriber.id, [entry]);
   } catch (e) {
-    if (subscriber) await refund(subscriber.id, bytes);
+    if (subscriber) { await dropObject(entry.key); await refund(subscriber.id, bytes); }
     throw e;
   }
+  if (!subscriber) recordInternal([entry]);
 }
 
-async function titanUpload(Key, stream) {
-  const { UploadId } = await s3.send(new CreateMultipartUploadCommand({ Bucket, Key, ContentType: typeOf(Key), CacheControl: 'public, max-age=31536000, immutable' }));
+async function titanUpload(Key, stream, subscriber) {
+  const CacheControl = subscriber ? 'public, max-age=3600' : 'public, max-age=31536000, immutable';
+  const { UploadId } = await s3.send(new CreateMultipartUploadCommand({ Bucket, Key, ContentType: typeOf(Key), CacheControl }));
   try {
     const parts = [];
     let buf = Buffer.alloc(0);
@@ -218,25 +227,29 @@ async function publishZip(file, stamp, subscriber) {
   if (subscriber) await charge(subscriber.id, declared);
   const limit = subscriber ? declared : MAX_EXTRACT_BYTES;
   let extracted = 0;
-  const keys = [];
+  const published = [];
   try {
     for (const [n, e] of entries) {
       const Key = `qaisypro/${stamp}-${n}`;
+      let size = 0;
       await titanUpload(Key, (async function* () {
         for await (const c of e.stream()) {
           if ((extracted += c.length) > limit) throw tooBig();
+          size += c.length;
           yield c;
         }
-      })());
-      keys.push(Key);
+      })(), subscriber);
+      published.push(fileEntry(stamp, n, size));
     }
+    if (subscriber) await recordFiles(subscriber.id, published);
   } catch (err) {
     // all or nothing
-    await Promise.all(keys.map((Key) => s3.send(new DeleteObjectCommand({ Bucket, Key })).catch(() => {})));
+    await Promise.all(published.map((p) => dropObject(p.key)));
     if (subscriber) await refund(subscriber.id, declared);
     throw err;
   }
   if (subscriber && extracted < declared) await refund(subscriber.id, declared - extracted);
+  if (!subscriber) recordInternal(published);
   return entries.map(([n]) => n);
 }
 
@@ -357,14 +370,15 @@ async function publish(dir, subscriber, { teamLink = 'hassania', fileName = 'cli
       uploaded.push(...await publishZip(finalPath, stamp, subscriber));
     } else {
       let source = finalPath;
-      const side = { '1080p': 1080, '720p': 720, '480p': 480 }[quality];
+      let side = { '1080p': 1080, '720p': 720, '480p': 480 }[quality];
       const edits = cleanEdits(rawEdits);
+      if (subscriber && !PLANS[subscriber.plan].paidFeatures && (side || edits)) side = Math.min(side || 720, 720);
       if ((side || edits) && typeOf(name).startsWith('video/')) {
         try {
           // GDNA and Zenith are never queued behind outside users
           await transcode(finalPath, `${finalPath}.mp4`, side || 4320, edits, subscriber ? PLANS[subscriber.plan].priority : 1);
           source = `${finalPath}.mp4`;
-          name = `${name.slice(0, name.length - path.extname(name).length)}-${side ? quality : 'edit'}.mp4`;
+          name = `${name.slice(0, name.length - path.extname(name).length)}-${side ? `${side}p` : 'edit'}.mp4`;
         } catch (e) {
           // never publish the unedited original: the user may have cut something out
           if (edits) throw e;
@@ -372,7 +386,7 @@ async function publish(dir, subscriber, { teamLink = 'hassania', fileName = 'cli
           qualityFailed = true;
         }
       }
-      await uploadFile(`qaisypro/${stamp}-${name}`, source, subscriber);
+      await uploadFile(stamp, name, source, subscriber);
       uploaded.push(name);
     }
     const urls = uploaded.map((n) => linkFor(stamp, n));
@@ -436,6 +450,15 @@ app.post('/api/upload/finish', requireUploader, async (req, res) => {
   }
 });
 
+// a subscriber who cancels gets the space the half-sent file was holding
+app.post('/api/upload/cancel', requireUploader, (req, res) => {
+  const dir = req.subscriber && chunkDir(req.body?.uploadId, req.subscriber);
+  if (!dir) return res.status(400).json({ success: false, error: 'Bad uploadId' });
+  if (jobs.has(dir)) return res.status(409).json({ success: false, error: 'Already publishing' });
+  if (!readDone(dir)) fs.rmSync(dir, { recursive: true, force: true });
+  res.json({ success: true });
+});
+
 // the size limit is set before the body is read, from the caller's plan
 const busy = new Map(); // subscriber id -> direct uploads running
 function receiveFile(req, res, next) {
@@ -463,7 +486,7 @@ app.post('/api/qaisypro', requireApiKey, receiveFile, async (req, res) => {
     const stamp = Date.now();
     let uploaded = [name];
     if (name.toLowerCase().endsWith('.zip')) uploaded = await publishZip(file.path, stamp, req.subscriber);
-    else await uploadFile(`qaisypro/${stamp}-${name}`, file.path, req.subscriber);
+    else await uploadFile(stamp, name, file.path, req.subscriber);
     const urls = uploaded.map((n) => linkFor(stamp, n));
     res.json({ success: true, system: 'Qaisypro', mode: 'TITAN', team: 'CROSS-TEAM-ONE', uploaded, urls });
   } catch (e) {
@@ -495,9 +518,7 @@ app.post('/api/saas/register-free', api(async (req, res) => {
 }));
 
 app.get('/api/saas/me', api(async (req, res) => {
-  const key = /^Bearer (.+)$/.exec(req.get('authorization') || '')?.[1] || req.get('x-api-key') || '';
-  const subscriber = key.startsWith(KEY_PREFIX) && await findByKey(key);
-  if (!subscriber) throw new UserError(401, 'Unknown API key');
+  const subscriber = await subscriberOf(req);
   res.json({ success: true, ...describe(subscriber), upgrade: UPGRADE_URL });
 }));
 
@@ -505,6 +526,7 @@ app.post('/api/admin/subscribers', (req, res, next) => (hasSession(req) ? next()
   api(async (req, res) => res.json({ success: true, ...await activate(req.body || {}) })));
 
 paymentRoutes(app, { api, takeSignup });
+fileRoutes(app, { api, s3, Bucket, cdnUrl: CDN_URL });
 
 for (const page of ['pricing', 'account', 'admin-subscribers']) {
   app.get(`/${page}`, (_req, res) => res.sendFile(`${page}.html`, { root: 'public' }));

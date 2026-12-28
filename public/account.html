@@ -28,6 +28,28 @@
     <div class="row"><a class="btn" href="/pricing" style="text-decoration:none">ترقية الباقة</a><button type="button" class="ghost" id="logout">خروج</button></div>
   </section>
   <section class="card">
+    <h2>رفع ملف</h2>
+    <label class="drop" id="drop">
+      <strong>اسحب الملف وأفلته هنا، أو اضغط للاختيار</strong><br>
+      <span class="muted" id="dropHint"></span>
+      <input type="file" id="fileInput" multiple accept=".mp4,.mov,.webm,.m4v,.mp3,.m4a,.wav,.jpg,.jpeg,.png,.webp,.pdf,.zip">
+    </label>
+    <label for="quality">جودة الفيديو</label>
+    <select id="quality">
+      <option value="original">الأصلية (بدون معالجة)</option>
+      <option value="480p">480p</option>
+      <option value="720p">720p</option>
+      <option value="1080p">1080p</option>
+    </select>
+    <p class="msg" id="upMsg" role="alert"></p>
+    <div id="jobs"></div>
+  </section>
+  <section class="card">
+    <h2>ملفاتك</h2>
+    <p class="msg" id="fileMsg" role="alert"></p>
+    <div id="files"></div>
+  </section>
+  <section class="card">
     <h2>مفتاحك</h2>
     <code id="masked"></code>
     <p><button type="button" id="copyKey">نسخ المفتاح</button></p>
@@ -51,6 +73,7 @@
 </div>
 </main>
 <script src="/saas-common.js"></script>
+<script src="/upload-core.js"></script>
 <script>
 // TITAN_KEY stays a variable in the copied code, so the key is not pasted into files by accident
 const snippets = {
@@ -61,9 +84,15 @@ const snippets = {
 for (const id of Object.keys(snippets)) $(id).textContent = snippets[id];
 for (const b of document.querySelectorAll('[data-copy]')) b.onclick = () => copy(b, snippets[b.dataset.copy]);
 
-async function load(key) {
-  const me = await api('/api/saas/me', { headers: { authorization: 'Bearer ' + key } });
-  sessionStorage.setItem('titan_key', key);
+let key, me;
+const jobs = new Map(); // this account's unfinished uploads
+const bearer = () => ({ authorization: 'Bearer ' + key });
+const labels = { running: 'جاري الرفع {p}%', done: 'تم الرفع', stopped: 'توقف الرفع' };
+const node = (parent, tag, text = '') => { const n = document.createElement(tag); n.textContent = text; parent.append(n); return n; };
+const button = (parent, text, onclick, ghost) => { const b = node(parent, 'button', text); b.type = 'button'; if (ghost) b.className = 'ghost'; b.onclick = onclick; return b; };
+
+async function refresh() {
+  me = await api('/api/saas/me', { headers: bearer() });
   const percent = Math.min(100, me.used_bytes / me.quota_bytes * 100);
   $('plan').textContent = `${me.planName} — $${me.price} / شهرياً`;
   $('who').textContent = me.email;
@@ -74,9 +103,123 @@ async function load(key) {
   $('maxFile').textContent = size(me.max_file_bytes);
   $('state').textContent = 'حالة الاشتراك: ' + ({ active: 'نشط', expired: 'منتهي', inactive: 'موقوف' })[me.status]
     + (me.expires_at ? ` (${me.status === 'expired' ? 'انتهى' : 'ينتهي'} في ${me.expires_at.slice(0, 10)})` : '');
+  const paid = me.plan !== 'starter';
+  $('quality').querySelector('[value="1080p"]').disabled = !paid;
+  $('dropHint').textContent = `حتى ${size(me.max_file_bytes)} للملف${paid ? '' : ' · ZIP و1080p للباقات المدفوعة · المعالجة حتى 720p'}`;
+}
+
+async function loadFiles() {
+  const { files } = await api('/api/saas/files', { headers: bearer() });
+  $('files').textContent = files.length ? '' : 'لم ترفع أي ملف بعد.';
+  for (const f of files) {
+    const item = node($('files'), 'div'); item.className = 'payment';
+    const link = node(item, 'a', fileName(f.url)); link.className = 'file'; link.href = f.url; link.target = '_blank'; link.rel = 'noopener'; link.dir = 'auto';
+    const info = node(item, 'p'); info.className = 'muted';
+    node(info, 'bdi', size(f.size_bytes)).dir = 'ltr'; info.append(' · '); node(info, 'bdi', f.created_at.slice(0, 10));
+    const row = node(item, 'div'); row.className = 'row';
+    const copyLink = button(row, 'نسخ الرابط', () => copy(copyLink, f.url));
+    const drop = button(row, '🗑️ حذف من R2', async () => {
+      if (!confirm('حذف هذا الملف نهائياً؟ لن يعمل رابطه بعدها.')) return;
+      drop.disabled = true; $('fileMsg').textContent = '';
+      try { await api(`/api/saas/files/${f.id}/delete`, { method: 'POST', headers: bearer() }); await refresh(); await loadFiles(); }
+      catch (err) { $('fileMsg').textContent = err.message; drop.disabled = false; }
+    }, true);
+  }
+}
+
+function renderJobs() {
+  $('jobs').textContent = '';
+  for (const j of [...jobs.values()].sort((a, b) => b.created - a.created)) {
+    const item = node($('jobs'), 'div'); item.className = 'payment';
+    node(item, 'strong', j.name).dir = 'auto';
+    const bar = node(item, 'div'); bar.className = 'bar'; node(bar, 'div').style.width = QU.percent(j) + '%';
+    const note = { uploading: 'جاري الرفع', processing: 'جاري المعالجة والنشر', paused: 'متوقف مؤقتاً', waiting: 'انقطع الاتصال، سيستأنف تلقائياً', nofile: 'اختر نفس الملف من جديد للاستئناف', error: j.error }[j.status] || '';
+    node(item, 'p', `${QU.percent(j)}% · ${j.done.length}/${j.total} · ${note}`).className = j.status === 'error' ? 'msg' : 'muted';
+    const row = node(item, 'div'); row.className = 'row';
+    if (j.status === 'uploading') button(row, 'إيقاف مؤقت', () => pause(j.id), true);
+    else if (['paused', 'waiting', 'error'].includes(j.status)) button(row, 'استئناف', () => resume(j.id));
+    button(row, 'إلغاء', () => cancel(j.id), true);
+  }
+}
+
+async function finished(j) {
+  jobs.delete(j.id); renderJobs();
+  await QU.remove(j.id);
+  if (j.result.qualityFailed) $('upMsg').textContent = 'تعذر ضغط الفيديو، فنُشر الأصلي.';
+  await refresh(); await loadFiles();
+}
+
+QU.onchange = (j) => {
+  if (!me || j.owner !== me.email) return;
+  if (j.status === 'done') { if (jobs.has(j.id)) finished(j).catch((e) => { $('upMsg').textContent = e.message; }); return; }
+  jobs.set(j.id, j); renderJobs();
+};
+
+async function pause(id) {
+  await QU.set(id, (x) => { x.status = 'paused'; });
+  QU.stopEverywhere(id);
+}
+async function resume(id) {
+  await QU.set(id, (x) => { x.status = 'uploading'; });
+  QU.run(id, { wait: true });
+}
+async function cancel(id) {
+  if (!confirm('إلغاء هذا الرفع؟')) return;
+  await pause(id);
+  jobs.delete(id); renderJobs();
+  await QU.remove(id);
+  await authPost('/api/upload/cancel', { uploadId: id }).catch(() => {});
+}
+const authPost = (url, body) => api(url, { method: 'POST', headers: { ...bearer(), 'content-type': 'application/json' }, body: JSON.stringify(body) });
+
+async function add(f) {
+  const old = [...jobs.values()].find((j) => j.name === f.name && j.size === f.size && (!j.modified || j.modified === f.lastModified));
+  if (old) { await QU.saveFile(old.id, f); return old.status === 'uploading' ? null : resume(old.id); }
+  const paid = me.plan !== 'starter';
+  if (f.size > me.max_file_bytes) throw new Error(`${f.name}: أكبر من حد باقتك (${size(me.max_file_bytes)})`);
+  if (f.size > me.remaining_bytes) throw new Error(`${f.name}: المساحة المتبقية لا تكفي`);
+  if (!paid && /\.zip$/i.test(f.name)) throw new Error('فك ضغط ZIP للباقات المدفوعة فقط');
+  const j = await QU.create(f, labels, $('quality').value, null, me.email);
+  jobs.set(j.id, j); renderJobs();
+  QU.run(j.id);
+}
+async function addAll(list) {
+  $('upMsg').textContent = '';
+  for (const f of list) {
+    try { await add(f); } catch (e) { $('upMsg').textContent = e.message === 'File type not allowed' ? `${f.name}: نوع الملف غير مسموح` : e.message; }
+  }
+}
+$('fileInput').onchange = () => { addAll([...$('fileInput').files]).then(() => { $('fileInput').value = ''; }); };
+for (const type of ['dragenter', 'dragover']) $('drop').addEventListener(type, (e) => { e.preventDefault(); $('drop').classList.add('over'); });
+for (const type of ['dragleave', 'drop']) $('drop').addEventListener(type, (e) => { e.preventDefault(); $('drop').classList.remove('over'); });
+$('drop').addEventListener('drop', (e) => addAll([...e.dataTransfer.files]));
+// a file dropped next to the box must not replace the page
+for (const type of ['dragover', 'drop']) window.addEventListener(type, (e) => e.preventDefault());
+
+// continue whatever this account left unfinished in this browser
+async function restore() {
+  for (const j of await QU.all()) {
+    if (j.owner !== me.email) continue;
+    jobs.set(j.id, j);
+    if (j.status === 'done') await finished(j);
+    else if (['uploading', 'processing', 'waiting'].includes(j.status)) resume(j.id);
+  }
+  renderJobs();
+}
+window.addEventListener('online', () => { for (const j of jobs.values()) if (j.status === 'waiting') resume(j.id); });
+setInterval(() => { if (navigator.onLine) for (const j of jobs.values()) if (j.status === 'waiting') resume(j.id); }, 5000);
+window.addEventListener('pagehide', () => { QU.closing = true; });
+window.addEventListener('pageshow', () => { QU.closing = false; });
+
+async function load(value) {
+  key = value;
+  await refresh();
+  sessionStorage.setItem('titan_key', key);
+  QU.token = key; QU.owner = me.email;
   $('masked').textContent = key.slice(0, 15) + '…' + key.slice(-4);
   $('copyKey').onclick = () => copy($('copyKey'), key);
   $('login').hidden = true; $('panel').hidden = false;
+  await Promise.all([loadFiles(), restore()]).catch((e) => { $('fileMsg').textContent = e.message; });
 }
 $('login').onsubmit = async (e) => {
   e.preventDefault();
@@ -84,7 +227,10 @@ $('login').onsubmit = async (e) => {
   try { await load($('keyInput').value.trim()); $('keyInput').value = ''; }
   catch (err) { $('loginMsg').textContent = err.status === 401 ? 'المفتاح غير معروف.' : err.message; }
 };
-$('logout').onclick = () => { sessionStorage.removeItem('titan_key'); location.reload(); };
+$('logout').onclick = () => {
+  for (const id of jobs.keys()) QU.stopEverywhere(id); // kept in this browser; they continue at the next login
+  sessionStorage.removeItem('titan_key'); location.reload();
+};
 const saved = sessionStorage.getItem('titan_key');
 if (saved) load(saved).catch((err) => { $('loginMsg').textContent = err.message; });
 </script>

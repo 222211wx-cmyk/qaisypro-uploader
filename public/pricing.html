@@ -15,7 +15,7 @@
   <section class="card">
     <h2>Starter</h2>
     <div class="price">$0 <small>/ شهرياً</small></div>
-    <ul><li>1GB تخزين</li><li>حد أقصى 100MB للملف</li><li>تقطيع ذكي 2MB</li></ul>
+    <ul><li>1GB تخزين</li><li>حد أقصى 100MB للملف</li><li>تقطيع ذكي 2MB</li><li>معالجة الفيديو حتى 720p</li></ul>
     <button type="button" id="startFree">ابدأ مجاناً واحصل على مفتاحك</button>
     <form id="register" hidden>
       <input type="email" id="email" required autocomplete="email" placeholder="بريدك الإلكتروني" aria-label="البريد الإلكتروني">
@@ -48,10 +48,13 @@
   <p class="msg" id="payMsg" role="alert"></p>
   <div id="options">
     <form id="cryptoForm" class="option">
-      <h3>1) الدولار الرقمي <bdi class="unit" dir="ltr">(<span id="coins"></span> - RedotPay)</bdi></h3>
-      <p>أرسل <strong id="amount" dir="ltr"></strong> إلى هذا العنوان، على شبكة <strong id="network"></strong> فقط:</p>
+      <h3>1) الدولار الرقمي <bdi class="unit" dir="ltr">USDC (Solana)</bdi> — <bdi>RedotPay</bdi></h3>
+      <p>أرسل <strong id="amount" dir="ltr"></strong> إلى هذا العنوان، على شبكة <strong dir="ltr">Solana</strong> فقط:</p>
+      <p class="msg">عملة <bdi dir="ltr">USDC</bdi> على شبكة <bdi dir="ltr">Solana</bdi> فقط. أي عملة أخرى أو شبكة أخرى قد تضيع.</p>
       <code id="wallet"></code>
       <button type="button" class="ghost" id="copyWallet">نسخ العنوان</button>
+      <input id="sender" required dir="ltr" autocomplete="off" placeholder="sender_wallet (Solana)" aria-label="عنوان محفظتك التي أرسلت منها">
+      <p class="muted">عنوان المحفظة التي أرسلت منها.</p>
       <input id="tx" required dir="ltr" autocomplete="off" placeholder="Transaction ID / TxHash" aria-label="رقم أو رابط عملية التحويل">
       <button>تأكيد إرسال الدفعة</button>
     </form>
@@ -95,12 +98,12 @@ $('register').onsubmit = async (e) => {
 let plan, info;
 const NAMES = { pro: 'Creator Pro', business: 'API Business' };
 const fail = (err) => {
-  $('payMsg').textContent = err.status === 400 ? 'تأكد من البريد ورقم العملية.' : err.status === 409 ? 'رقم العملية هذا مستعمل من قبل.' : err.message;
+  $('payMsg').textContent = err.status === 400 ? 'تأكد من البريد ورقم العملية وعنوان محفظتك.' : err.status === 409 ? 'رقم العملية هذا مستعمل من قبل.' : err.message;
 };
 for (const button of document.querySelectorAll('[data-buy]')) {
   button.onclick = async () => {
     plan = button.dataset.buy;
-    $('payMsg').textContent = ''; $('done').hidden = true; $('options').hidden = true; $('tx').value = '';
+    $('payMsg').textContent = ''; $('done').hidden = true; $('options').hidden = true; $('tx').value = ''; $('sender').value = '';
     $('payTitle').textContent = NAMES[plan];
     $('pay').showModal();
     try {
@@ -110,9 +113,7 @@ for (const button of document.querySelectorAll('[data-buy]')) {
     const price = info.plans.find((p) => p.id === plan).price;
     $('cryptoForm').hidden = !info.crypto;
     if (info.crypto) {
-      $('coins').textContent = /trc|tron/i.test(info.crypto.network) ? 'USDT' : 'USDC / USDT';
-      $('amount').textContent = `${price} USD`;
-      $('network').textContent = info.crypto.network || '?';
+      $('amount').textContent = `${price} USDC`;
       $('wallet').textContent = info.crypto.address;
     }
     $('cardOption').hidden = !info.card[plan];
@@ -145,7 +146,7 @@ async function send(button, url, body) {
 }
 $('cryptoForm').onsubmit = async (e) => {
   e.preventDefault();
-  const data = await send(e.submitter, '/api/saas/submit-crypto-payment', { tx_hash: $('tx').value });
+  const data = await send(e.submitter, '/api/saas/submit-crypto-payment', { tx_hash: $('tx').value, sender_wallet: $('sender').value.trim() });
   if (data) finished('وصلنا طلبك. نفعّل الاشتراك بعد التحقق من التحويل.', data.api_key);
 };
 $('cardPay').onclick = async () => {

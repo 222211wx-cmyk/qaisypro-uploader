@@ -139,7 +139,9 @@ export function rateLimit(req, res, next) {
   return deny(res, 429, 'Too many requests');
 }
 
+const LOGIN_TRIES = 5, LOGIN_WINDOW = 15 * 60e3;
 const attempts = new Map(); // ip -> { count, until }
+setInterval(() => { for (const [ip, t] of attempts) if (t.until < Date.now()) attempts.delete(ip); }, 60e3).unref();
 export function adminRoutes(app) {
   app.get('/api/admin/session', (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
@@ -152,12 +154,13 @@ export function adminRoutes(app) {
     const ip = clientIp(req);
     const now = Date.now();
     let tries = attempts.get(ip);
-    if (!tries || tries.until < now) attempts.set(ip, (tries = { count: 0, until: now + 15 * 60e3 }));
-    if (tries.count >= 10) return deny(res, 429, 'Too many attempts, try again later');
-    if (!same(req.body?.password ?? '', env('TITAN_ADMIN_PASSWORD'))) {
-      tries.count++;
-      return deny(res, 401, 'Wrong password');
+    if (!tries || tries.until < now) attempts.set(ip, (tries = { count: 0, until: now + LOGIN_WINDOW }));
+    if (tries.count >= LOGIN_TRIES) {
+      res.setHeader('Retry-After', Math.ceil((tries.until - now) / 1000));
+      return deny(res, 429, 'Too many attempts, try again later');
     }
+    tries.count++;
+    if (!same(req.body?.password ?? '', env('TITAN_ADMIN_PASSWORD'))) return deny(res, 401, 'Wrong password');
     attempts.delete(ip);
     const expires = String(now + SESSION_MS);
     res.setHeader('Set-Cookie', `${COOKIE}=${expires}.${hmac(key, expires)}; Max-Age=${SESSION_MS / 1000}; Path=/api; HttpOnly; Secure; SameSite=Strict`);
