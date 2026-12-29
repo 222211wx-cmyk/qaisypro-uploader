@@ -91,11 +91,44 @@
   .job-actions button{min-height:36px;min-width:36px;padding:0 12px;border-radius:8px;border:0;background:var(--line);font-size:12px;font-weight:bold}
   .job-actions .job-main{background:var(--gold);color:#000}
 
+  /* montage tools: five tabs, one row of controls at a time */
+  #editor{display:none;margin-top:8px;padding:8px;border:1px solid var(--line);border-radius:14px;background:var(--card)}
+  /* while a file is being sent the tools step aside, so the upload buttons stay on screen */
+  body.editing[data-stage=preview]:not(.sending) #editor{display:block}
+  body.editing:not(.sending) #stage{height:clamp(260px,calc(100dvh - 430px),600px)}
+  .ed-tabs{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:4px}
+  .ed-tabs button,.ed-row button,#editor [data-track] button,.ed-reset{min-height:40px;border-radius:8px;border:1px solid var(--line);background:#18181b;padding:4px 8px}
+  .ed-tabs button{display:flex;flex-direction:column;align-items:center;gap:2px;font-size:17px;line-height:1.1;padding:6px 2px}
+  .ed-tabs small{font-size:10px;line-height:1.2;text-align:center}
+  .ed-tabs button[aria-selected=true]{border-color:var(--gold);color:var(--gold)}
+  .ed-body{display:flex;flex-direction:column;gap:8px;margin-top:8px}
+  .ed-row{display:flex;flex-wrap:wrap;gap:6px}
+  .ed-row>button{flex:1 1 0;min-width:max-content;display:flex;flex-direction:column;align-items:center;justify-content:center;font-weight:bold;font-size:13px}
+  .ed-row>button:has(>[data-i18n]){flex-direction:row;gap:5px}
+  .ed-row small{font-size:10px;font-weight:normal;opacity:.75}
+  .ed-row>.ed-row{flex:1 1 130px}
+  .ed-row button[aria-pressed=true]{background:var(--gold);border-color:var(--gold);color:#000}
+  .ed-row button i{width:18px;height:18px;border-radius:50%;border:1px solid #71717a}
+  .ed-row[data-pick=color] button{min-width:36px;padding:0;align-items:center}
+  .ed-row[data-pick=color] button[aria-pressed=true]{background:#18181b;box-shadow:inset 0 0 0 2px var(--gold)}
+  #editor .ed-row button.rec{background:#c00;border-color:#c00}
+  .ed-line{display:grid;grid-template-columns:minmax(52px,auto) minmax(0,1fr) 56px;align-items:center;gap:8px;font-size:12px}
+  .ed-line input{width:100%;accent-color:var(--gold)}
+  .ed-line output{font-variant-numeric:tabular-nums;text-align:end}
+  .ed-note{display:flex;align-items:center;justify-content:center;gap:8px;margin:0;font-size:12px;color:var(--muted);overflow-wrap:anywhere}
+  .ed-check{display:flex;align-items:center;gap:8px;min-height:32px;font-size:13px}
+  #editor input[type=text]{width:100%;height:40px;border-radius:8px;border:1px solid var(--line);background:#09090b;color:#f4f4f5;padding:0 12px;font:16px system-ui,sans-serif}
+  .ed-reset{display:block;margin:8px auto 0;font-size:12px}
+  #viewerStage>.ed-frame{position:relative;overflow:hidden}
+  .ed-frame video{width:100%;height:100%;object-fit:cover}
+  .ed-frame canvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+
   /* menus: dropdowns under their button, only one open at a time */
   .panel{display:none;position:fixed;top:var(--top,60px);z-index:40;width:min(280px,calc(100vw - 20px));max-height:calc(100vh - var(--top,60px) - 10px);overflow:auto;padding:10px;background:#18181b;border:1px solid rgba(251,191,36,.45);border-radius:14px;box-shadow:0 16px 40px rgba(0,0,0,.6);text-align:start}
   .panel.open{display:block}
   .panel h3{margin:0 0 8px;font-size:13px;color:var(--gold)}
   #toolsMenu{left:max(10px,calc(50% - 480px));width:220px}
+  #toolsMenu hr{border:0;border-top:1px solid var(--line);margin:4px 0}
   #settingsPanel,#langMenu,#helpMenu{right:max(10px,calc(50% - 480px))}
   #projectPanel{left:0;right:0;margin:0 auto;width:min(620px,calc(100vw - 20px))}
   .item{display:flex;align-items:center;gap:8px;width:100%;min-height:42px;padding:0 10px;border:0;border-radius:8px;background:none;text-align:start}
@@ -138,6 +171,7 @@
   .embed.tools #toolsMenu{display:flex;flex-wrap:wrap;gap:6px;position:static;width:auto;max-height:none;margin-bottom:10px;box-shadow:none}
   .embed.tools #toolsMenu .item{width:auto;background:#09090b}
   .embed .embed-only{display:flex}
+  .embed .edit-items,.embed #editor{display:none!important}
   .embed body:has(.panel.open){min-height:420px}
   .embed .panel{--top:8px}
   /* without the tools there is no preview: the picker stays and shows the file name */
@@ -170,6 +204,14 @@
     </div>
 
     <div id="toolsMenu" class="panel">
+      <div class="edit-items">
+        <button type="button" class="item" onclick="openTool('trim')">✂️ <span data-i18n="ed_trim">Trim</span></button>
+        <button type="button" class="item" onclick="openTool('ratio')">📐 <span data-i18n="ed_ratio">Format</span></button>
+        <button type="button" class="item" onclick="openTool('text')">🔤 <span data-i18n="ed_text">Text</span></button>
+        <button type="button" class="item" onclick="openTool('audio')">⚡ <span data-i18n="ed_audio">Speed &amp; audio</span></button>
+        <button type="button" class="item" onclick="openTool('filters')">🎨 <span data-i18n="ed_filters">Filters</span></button>
+        <hr>
+      </div>
       <button type="button" class="item" onclick="doRecord()">🎙️ <span id="recLabel">Record</span></button>
       <button type="button" class="item" onclick="openProject()">📁 <span data-i18n="projectShort">Project</span></button>
       <button type="button" class="item" onclick="doShare()">🔗 <span data-i18n="menuShare">Share</span></button>
@@ -209,6 +251,8 @@
       </div>
     </div>
     <input type="file" id="fileInput" hidden>
+
+    <div id="editor"></div>
 
     <div class="action">
       <div class="progress">
@@ -250,6 +294,7 @@
 </div>
 <script src="i18n.js"></script>
 <script src="upload-core.js"></script>
+<script src="editor.js"></script>
 <script>
 const LANGS=[['en','English'],['id','🇮🇩 Bahasa Indonesia'],['darija','الدارجة المغربية'],['ar','العربية'],['fr','Français'],['es','Español'],['pt','Português'],['de','Deutsch'],['it','Italiano'],['tr','Türkçe'],['hi','हिन्दी'],['zh','中文'],['ja','日本語'],['ko','한국어'],['ru','Русский']];
 const $=id=>document.getElementById(id);
@@ -356,11 +401,12 @@ function mountViewer(){
   objectUrl=URL.createObjectURL(current);
   const kind=kindOf(current); zoom=100; angle=0; baseWidth=0;
   let node;
-  if(kind==='video'||kind==='audio'){ node=el(kind); node.controls=true; node.autoplay=true; node.playsInline=true; node.src=objectUrl; }
+  if(kind==='video'||kind==='audio'){ node=el(kind); node.controls=true; node.autoplay=kind==='audio'||embedded; node.playsInline=true; node.src=objectUrl; }
   else if(kind==='image'){ node=el('img'); node.src=objectUrl; node.alt=current.name; }
   else if(kind==='message'){ node=el('pre'); current.slice(0,100000).text().then(x=>node.textContent=x); }
   else { node=el('a','📁 '+current.name); node.href=objectUrl; node.download=current.name; }
   $('viewerStage').replaceChildren(node);
+  if(kind==='video'&&!embedded) editor.mount(node,current);
   $('viewerTools').style.visibility=['video','image','message'].includes(kind)?'':'hidden';
   $('rotateBtn').hidden=kind!=='video'&&kind!=='image';
   $('viewerZoom').textContent='100%';
@@ -371,20 +417,21 @@ function renderInfo(){
   const k=kindOf(current), name=t()['k'+k[0].toUpperCase()+k.slice(1)];
   $('viewerInfo').textContent=`🧠 TITAN BRAIN: ${name} · ${current.name} · ${Math.round(current.size/1024)} KB`;
 }
-function releaseViewer(){ $('viewerStage').replaceChildren(); if(objectUrl) URL.revokeObjectURL(objectUrl); objectUrl=null; mounted=null; }
+function releaseViewer(){ editor.unmount(); $('viewerStage').replaceChildren(); if(objectUrl) URL.revokeObjectURL(objectUrl); objectUrl=null; mounted=null; }
 // closing the preview or the result brings Choose File back; an upload in progress goes on
 function closeViewer(){ closePanels(); clearFile(); }
 function zoomBy(step){
   const m=$('viewerStage').querySelector('img,video,pre'); if(!m) return;
   if(zoom===100) baseWidth=m.getBoundingClientRect().width;
   zoom=Math.max(50,Math.min(300,zoom+step));
+  if(m.closest('.ed-frame')){ editor.zoom(zoom); $('viewerZoom').textContent=zoom+'%'; return; }
   const plain=zoom===100;
   if(m.tagName==='PRE') m.style.fontSize=plain?'':12*zoom/100+'px';
   else{ m.style.width=plain?'':baseWidth*zoom/100+'px'; m.style.maxWidth=m.style.maxHeight=plain?'':'none'; }
   $('viewerZoom').textContent=zoom+'%';
 }
 function rotate(){
-  const m=$('viewerStage').querySelector('img,video'); if(!m) return;
+  const m=$('viewerStage').querySelector('.ed-frame,img,video'); if(!m) return;
   angle=(angle+90)%360;
   // a quarter turn swaps the sides, so shrink until it still fits the frame
   const box=$('viewerStage'), fit=angle%180?Math.min(1,box.clientWidth/m.offsetHeight,box.clientHeight/m.offsetWidth):1;
@@ -421,6 +468,7 @@ function renderQuality(){
 }
 
 /* ---------- header actions ---------- */
+function openTool(name){ closePanels(); editor.open(name); }
 function needFile(){ if(!current){ say(()=>t().selectFile); closePanels(); } return !!current; }
 
 /* ---------- progress and time ---------- */

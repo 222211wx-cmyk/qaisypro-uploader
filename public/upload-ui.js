@@ -32,7 +32,7 @@ function finished(j) {
   if (!projects().some((p) => p.urls[0] === urls[0])) {
     store.set('qaisypro-projects', JSON.stringify([{ name: j.name, urls, date: new Date().toISOString() }, ...projects()].slice(0, 100)));
   }
-  if (current && sameFile(j, current)) currentUrls = urls;
+  if (current && sameFile(j, current) && (j.sig || '') === editor.signature(current)) currentUrls = urls;
   showResult(urls.map(linkRow));
   say(() => (j.result.qualityFailed ? t().qFailed + ' ' : '') + t().uploaded + j.result.uploaded.join(', '));
   setProgress(100); arena('done');
@@ -64,6 +64,7 @@ function duration(seconds) {
 
 function renderJobs() {
   const box = $('jobs');
+  document.body.classList.toggle('sending', [...jobs.values()].some(isRunning));
   for (const node of [...box.children]) if (!jobs.has(node.dataset.id)) node.remove();
   for (const j of [...jobs.values()].sort((a, b) => b.created - a.created)) {
     let card = box.querySelector(`[data-id="${j.id}"]`);
@@ -119,12 +120,18 @@ async function upload() {
   closePanels();
   const f = current;
   askNotifications();
-  const old = [...jobs.values()].find((j) => sameFile(j, f));
+  const sig = editor.signature(f);
+  const old = [...jobs.values()].find((j) => sameFile(j, f) && (j.sig || '') === sig && (j.quality || 'original') === quality);
   if (old) { await QU.saveFile(old.id, f); focusId = old.id; return isRunning(old) ? null : resumeJob(old.id); }
   if (upload.creating) return;
   upload.creating = true;
   let j;
-  try { j = await QU.create(f, labels(), quality); } catch (e) { say(() => t().errorPrefix + e.message); return; } finally { upload.creating = false; }
+  try {
+    if (sig) say(() => t().ed_preparing);
+    const edits = await editor.edits(f);
+    j = await QU.create(f, labels(), quality, edits);
+    if (sig) j = await QU.set(j.id, (x) => { x.sig = sig; }) || j;
+  } catch (e) { say(() => t().errorPrefix + e.message); return; } finally { upload.creating = false; }
   navigator.storage?.persist?.();
   focusId = j.id; jobs.set(j.id, j); backup(j);
   showResult(); say(() => t().sending + f.name);

@@ -117,53 +117,139 @@ async function nextTranscode() {
   transcoding = false;
   nextTranscode();
 }
-// Studio edits (trim, speed, filter, format, mute). Only known values ever reach ffmpeg.
+// Studio edits (trim, speed, filter, format, mute, text, music). Only known values ever reach ffmpeg.
 const FILTERS = {
   bw: 'hue=s=0',
   sepia: 'colorchannelmixer=.393:.769:.189:0:.349:.686:.168:0:.272:.534:.131',
   vivid: 'eq=saturation=1.35:contrast=1.08',
+  cinema: 'eq=contrast=1.12:saturation=0.85:brightness=-0.02,colorbalance=rs=-.06:bs=.08:rh=.08:bh=-.06',
+  contrast: 'eq=contrast=1.35',
 };
-const CROPS = { '9:16': [9, 16], '16:9': [16, 9] };
+const CROPS = { '9:16': [9, 16], '16:9': [16, 9], '1:1': [1, 1] };
+// the format is forced on ffmpeg, so a renamed playlist cannot make it open other files
+const MUSIC_FORMATS = { mp3: 'mp3', m4a: 'mov', wav: 'wav', webm: 'matroska', ogg: 'ogg' };
+// a prefix of their own, so an edit can never name (and remove) somebody's video upload
+const ASSET_ID = /^asset-[A-Za-z0-9-]{1,60}$/;
+const TEXT_ANIMATIONS = ['none', 'fade', 'slide', 'scroll'];
 function cleanEdits(e) {
   if (!e || typeof e !== 'object') return null;
   const time = (v) => (Number.isFinite(v) && v > 0 && v < 86400 ? v : 0);
+  const asset = (a) => a && typeof a.id === 'string' && ASSET_ID.test(a.id);
   const out = {
     start: time(e.trimStart), end: time(e.trimEnd),
     speed: [0.5, 1.5, 2].includes(e.speed) ? e.speed : 1,
     filter: Object.hasOwn(FILTERS, e.filter) ? e.filter : null,
     crop: Object.hasOwn(CROPS, e.aspect) ? CROPS[e.aspect] : null,
     mute: e.mute === true,
+    text: asset(e.text) ? { id: e.text.id, anim: TEXT_ANIMATIONS.includes(e.text.anim) ? e.text.anim : 'none' } : null,
+    music: asset(e.music) && Object.hasOwn(MUSIC_FORMATS, e.music.ext) ? { id: e.music.id, ext: e.music.ext, loop: e.music.loop === true } : null,
   };
   if (out.end && out.end <= out.start) out.end = 0;
-  return out.start || out.end || out.speed !== 1 || out.filter || out.crop || out.mute ? out : null;
+  return out.start || out.end || out.speed !== 1 || out.filter || out.crop || out.mute || out.text || out.music ? out : null;
+}
+
+// size as displayed (phones store portrait video rotated), length and whether there is sound
+function probe(input) {
+  return new Promise((resolve, reject) => {
+    const p = spawn('ffprobe', ['-v', 'error', '-protocol_whitelist', 'file,pipe', '-show_streams', '-show_format', '-of', 'json', input], { stdio: ['ignore', 'pipe', 'pipe'] });
+    let out = '';
+    p.stdout.on('data', (d) => { out += d; });
+    p.on('error', reject);
+    p.on('close', (code) => {
+      try {
+        const { streams = [], format = {} } = JSON.parse(out);
+        const v = streams.find((x) => x.codec_type === 'video');
+        if (code !== 0 || !v) throw new Error('no video stream');
+        const turn = Number(v.side_data_list?.find((d) => d.rotation !== undefined)?.rotation ?? v.tags?.rotate ?? 0);
+        const [width, height] = Math.abs(turn) % 180 === 90 ? [v.height, v.width] : [v.width, v.height];
+        resolve({ width, height, duration: Number(format.duration) || 0, audio: streams.some((x) => x.codec_type === 'audio') });
+      } catch (e) { reject(new Error(`ffprobe: ${e.message}`)); }
+    });
+  });
+}
+
+const even = (n) => Math.max(2, Math.trunc(n / 2) * 2);
+
+async function ffmpegArgs(input, output, side, edits) {
+  const { start = 0, end = 0, speed = 1, filter, crop, mute, text, music } = edits || {};
+  const cut = [...(start ? ['-ss', String(start)] : []), ...(end ? ['-t', String(end - start)] : [])];
+  const info = await probe(input);
+  let { width, height } = info;
+  if (crop) [width, height] = [even(Math.min(width, height * crop[0] / crop[1])), even(Math.min(height, width * crop[1] / crop[0]))];
+  // the number is the short side; never upscales
+  const ratio = Math.min(1, side / Math.min(width, height));
+  const [outW, outH] = [even(width * ratio), even(height * ratio)];
+  const video = [
+    crop && `crop=${width}:${height}`,
+    filter && FILTERS[filter],
+    `scale=${outW}:${outH}`,
+    speed !== 1 && `setpts=PTS/${speed}`,
+  ].filter(Boolean).join(',');
+  const length = info.duration ? Math.max(0.1, (end ? Math.min(end, info.duration) : info.duration) - start) / speed : 0;
+  if ((text || music) && !length) throw new Error('unknown video length');
+
+  const inputs = [...cut, '-i', input];
+  const graph = [];
+  let next = 1, picture = '[v]', sound = null;
+  graph.push(`[0:v:0]${video}[v]`);
+  if (text) {
+    inputs.push('-loop', '1', '-framerate', '30', '-f', 'png_pipe', '-i', text.path);
+    const fade = text.anim === 'fade' ? ',fade=in:st=0:d=1:alpha=1' : '';
+    const x = text.anim === 'slide' ? "'min(0,-W+W*t/0.8)'" : text.anim === 'scroll' ? "'W-mod(t*W/4,2*W)'" : '0';
+    graph.push(`[${next++}:v]scale=${outW}:${outH},format=rgba${fade}[t]`, `[v][t]overlay=x=${x}:y=0:eval=frame:shortest=1[vt]`);
+    picture = '[vt]';
+  }
+  const original = !mute && info.audio;
+  const tempo = speed !== 1 ? `atempo=${speed}` : 'anull';
+  if (music) {
+    inputs.push(...(music.loop ? ['-stream_loop', '-1'] : []), '-f', MUSIC_FORMATS[music.ext], '-i', music.path);
+    const added = `[${next++}:a:0]aresample=48000,aformat=channel_layouts=stereo,apad`;
+    if (original) graph.push(`[0:a:0]${tempo},aresample=48000,aformat=channel_layouts=stereo,apad[a0]`, `${added}[a1]`, '[a0][a1]amix=inputs=2:normalize=0,alimiter=limit=0.95[a]');
+    else graph.push(`${added}[a]`);
+    sound = '[a]';
+  } else if (original) {
+    graph.push(`[0:a:0]${tempo}[a]`);
+    sound = '[a]';
+  }
+  return ['-v', 'error', '-nostdin', '-y', '-protocol_whitelist', 'file,pipe', ...inputs,
+    '-filter_complex', graph.join(';'), '-map', picture, ...(sound ? ['-map', sound, '-c:a', 'aac', '-b:a', '128k'] : ['-an']),
+    // padded or looped tracks have no end of their own, so the length is fixed here
+    ...(length && (text || music) ? ['-t', length.toFixed(3)] : []),
+    '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '23', '-pix_fmt', 'yuv420p', '-threads', '2', '-movflags', '+faststart', output];
 }
 
 function transcode(input, output, side, edits, priority) {
-  const run = () => new Promise((resolve, reject) => {
-    const scale = `scale=w='if(gt(iw,ih),-2,trunc(min(iw,${side})/2)*2)':h='if(gt(iw,ih),trunc(min(ih,${side})/2)*2,-2)'`;
-    const { start = 0, end = 0, speed = 1, filter, crop, mute } = edits || {};
-    const cut = [...(start ? ['-ss', String(start)] : []), ...(end ? ['-t', String(end - start)] : [])];
-    const video = [
-      crop && `crop=w='trunc(min(iw,ih*${crop[0]}/${crop[1]})/2)*2':h='trunc(min(ih,iw*${crop[1]}/${crop[0]})/2)*2'`,
-      filter && FILTERS[filter],
-      scale,
-      speed !== 1 && `setpts=PTS/${speed}`,
-    ].filter(Boolean).join(',');
-    const audio = mute ? ['-an'] : ['-map', '0:a:0?', ...(speed !== 1 ? ['-af', `atempo=${speed}`] : []), '-c:a', 'aac', '-b:a', '128k'];
-    const ff = spawn('ffmpeg', ['-v', 'error', '-nostdin', '-y', '-protocol_whitelist', 'file,pipe', ...cut, '-i', input,
-      '-map', '0:v:0', ...audio, '-vf', video, '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '23',
-      '-pix_fmt', 'yuv420p', '-threads', '2', '-movflags', '+faststart', output],
-      { stdio: ['ignore', 'ignore', 'pipe'] });
-    let err = '';
-    ff.stderr.on('data', (d) => { err = (err + d).slice(-2000); });
-    ff.on('error', reject);
-    ff.on('close', (code) => (code === 0 ? resolve() : reject(new Error(`ffmpeg ${code}: ${err}`))));
-  });
+  const run = async () => {
+    const args = await ffmpegArgs(input, output, side, edits);
+    await new Promise((resolve, reject) => {
+      const ff = spawn('ffmpeg', args, { stdio: ['ignore', 'ignore', 'pipe'] });
+      let err = '';
+      ff.stderr.on('data', (d) => { err = (err + d).slice(-2000); });
+      ff.on('error', reject);
+      ff.on('close', (code) => (code === 0 ? resolve() : reject(new Error(`ffmpeg ${code}: ${err}`))));
+    });
+  };
   return new Promise((resolve, reject) => {
     const behind = transcodeQueue.findIndex((q) => q.priority < priority);
     transcodeQueue.splice(behind < 0 ? transcodeQueue.length : behind, 0, { run, resolve, reject, priority });
     nextTranscode();
   });
+}
+
+// The text picture and the music arrive as chunked uploads of their own, next to the video's.
+async function assemble(source, target) {
+  const parts = source ? listChunks(source) : [];
+  if (!parts.length) throw new UserError(410, 'The added text or music expired, upload again');
+  await pipeline(async function* () {
+    for (const i of parts) yield* fs.createReadStream(path.join(source, `${i}.part`));
+  }, fs.createWriteStream(target));
+}
+function assertPng(file) {
+  const head = Buffer.alloc(24);
+  const fd = fs.openSync(file, 'r');
+  try { fs.readSync(fd, head, 0, 24, 0); } finally { fs.closeSync(fd); }
+  const png = head.subarray(0, 8).equals(Buffer.from('89504e470d0a1a0a', 'hex'));
+  if (!png || head.readUInt32BE(16) > 4096 || head.readUInt32BE(20) > 4096) throw new UserError(415, 'Invalid text image');
 }
 
 // a subscriber pays for what actually lands in R2
@@ -302,7 +388,7 @@ const sweep = () => {
       // a file here may be waiting its turn to be transcoded: leave those of running jobs
       if (n === '_incoming') {
         const running = [...jobs.keys()].map((dir) => `-${path.basename(dir)}`);
-        fs.readdirSync(p).filter((f) => !running.some((id) => f.endsWith(id) || f.endsWith(`${id}.mp4`)))
+        fs.readdirSync(p).filter((f) => !running.some((id) => f.endsWith(id) || f.includes(`${id}.`)))
           .forEach((f) => prune(path.join(p, f), 3 * HOUR));
       }
       else if (n === '_permits') fs.readdirSync(p).forEach((f) => prune(path.join(p, f), 7 * 24 * HOUR));
@@ -365,6 +451,7 @@ async function publish(dir, subscriber, { teamLink = 'hassania', fileName = 'cli
   let name = safeName(fileName) || 'file';
   const stamp = Date.now();
   const finalPath = path.join(incomingDir, `${stamp}-${path.basename(dir)}`);
+  const assets = []; // text picture and music, if any
   try {
     await pipeline(async function* () {
       for (const i of listChunks(dir)) yield* fs.createReadStream(path.join(dir, `${i}.part`));
@@ -377,6 +464,16 @@ async function publish(dir, subscriber, { teamLink = 'hassania', fileName = 'cli
       let source = finalPath;
       let side = { '1080p': 1080, '720p': 720, '480p': 480 }[quality];
       const edits = cleanEdits(rawEdits);
+      if (edits && typeOf(name).startsWith('video/')) {
+        for (const [key, ext] of [['text', 'png'], ['music', edits.music?.ext]]) {
+          if (!edits[key]) continue;
+          const from = chunkDir(edits[key].id, subscriber);
+          edits[key].path = `${finalPath}.${key}.${ext}`;
+          assets.push({ dir: from, file: edits[key].path });
+          await assemble(from, edits[key].path);
+        }
+        if (edits.text) assertPng(edits.text.path);
+      }
       if (subscriber && !PLANS[subscriber.plan].paidFeatures && (side || edits)) side = Math.min(side || 720, 720);
       if ((side || edits) && typeOf(name).startsWith('video/')) {
         try {
@@ -398,6 +495,7 @@ async function publish(dir, subscriber, { teamLink = 'hassania', fileName = 'cli
     const result = { success: true, system: 'Qaisypro', mode: 'TITAN', team: 'CROSS-TEAM-ONE', via: pickBestNode(signalMap), uploaded, urls, teamLink, icon, keepOpen: true, qualityFailed };
     fs.writeFileSync(path.join(dir, 'done.json'), JSON.stringify(result));
     removeChunks(dir);
+    for (const a of assets) fs.rmSync(a.dir, { recursive: true, force: true });
     return result;
   } catch (e) {
     if (e instanceof UserError) removeChunks(dir); // a rejected file does not stay on disk
@@ -405,6 +503,7 @@ async function publish(dir, subscriber, { teamLink = 'hassania', fileName = 'cli
   } finally {
     fs.rm(finalPath, { force: true }, () => {});
     fs.rm(`${finalPath}.mp4`, { force: true }, () => {});
+    for (const a of assets) fs.rm(a.file, { force: true }, () => {});
   }
 }
 
