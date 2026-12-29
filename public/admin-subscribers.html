@@ -11,7 +11,10 @@
 <nav><a class="brand" href="/pricing">QaisyPro • TITAN</a><span><a href="/pricing">الأسعار</a> &nbsp; <a href="/account">حسابي</a></span></nav>
 <h1>تفعيل وترقية المشتركين</h1>
 <form id="login" class="card" hidden>
-  <input type="password" id="password" required autocomplete="current-password" placeholder="كلمة سر الأدمن" aria-label="كلمة سر الأدمن">
+  <div class="pw" dir="ltr">
+    <input type="password" id="password" required autocomplete="current-password" autocapitalize="off" spellcheck="false" placeholder="كلمة سر الأدمن" aria-label="كلمة سر الأدمن">
+    <button type="button" id="eye" aria-label="إظهار كلمة السر" aria-pressed="false" title="إظهار كلمة السر">👁</button>
+  </div>
   <button>دخول</button>
   <p class="msg" id="loginMsg" role="alert"></p>
 </form>
@@ -122,9 +125,17 @@ $('byUrl').onsubmit = async (e) => {
   if (await removeFile(e.submitter, '/api/admin/files/delete-url', { url: $('fileUrl').value })) $('fileUrl').value = '';
 };
 api('/api/admin/session').then(() => signedIn(true), () => signedIn(false));
+const showPassword = (reveal) => {
+  $('password').type = reveal ? 'text' : 'password';
+  $('eye').textContent = reveal ? '🙈' : '👁';
+  $('eye').title = reveal ? 'إخفاء كلمة السر' : 'إظهار كلمة السر';
+  $('eye').setAttribute('aria-label', $('eye').title);
+  $('eye').setAttribute('aria-pressed', reveal);
+};
+$('eye').onclick = () => showPassword($('password').type === 'password');
 $('login').onsubmit = async (e) => {
   e.preventDefault();
-  try { await post('/api/admin/login', { password: $('password').value }); signedIn(true); }
+  try { await post('/api/admin/login', { password: $('password').value }); showPassword(false); $('password').value = ''; signedIn(true); }
   catch (err) { $('loginMsg').textContent = err.message; }
 };
 $('activate').onsubmit = async (e) => {

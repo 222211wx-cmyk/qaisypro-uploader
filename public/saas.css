@@ -40,3 +40,6 @@ a.file{word-break:break-all}
 .drop{display:block;border:2px dashed #52525b;border-radius:14px;padding:28px 16px;text-align:center;cursor:pointer;margin:12px 0}
 .drop.over,.drop:focus-within{border-color:var(--gold);background:#fbbf2411}
 .drop input{position:absolute;opacity:0;width:1px;height:1px}
+.pw{position:relative}
+.pw input{padding-right:52px}
+.pw button{position:absolute;top:0;bottom:0;right:0;width:48px;padding:0;border:0;background:transparent}
