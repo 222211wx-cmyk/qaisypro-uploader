@@ -2,6 +2,7 @@
 // Progress and the file itself live in IndexedDB, so either side can continue an upload.
 (() => {
   const CHUNK = 2 * 1024 * 1024;
+  const CHUNK_TIMEOUT = 14 * 60 * 1000; // a slow phone line (3 KB/s) needs over 10 minutes for one chunk
   const inSW = typeof window === 'undefined';
   const MAX_FILE = 1000 * CHUNK; // same limits as server.js
   const TYPES = /\.(mp4|mov|webm|m4v|mp3|m4a|wav|jpe?g|png|webp|pdf|zip)$/i;
@@ -104,9 +105,9 @@
   }
 
   // network trouble (offline, restart of the server) is retried; a server "error" is shown
-  async function call(url, options, signal) {
+  async function call(url, options, signal, timeout = 90000) {
     let res, data;
-    const limit = AbortSignal.timeout ? AbortSignal.timeout(90000) : null;
+    const limit = AbortSignal.timeout ? AbortSignal.timeout(timeout) : null;
     try {
       res = await fetch(url, { ...options, cache: 'no-store', signal: signal && limit && AbortSignal.any ? AbortSignal.any([signal, limit]) : signal || limit || undefined });
       data = await res.json().catch(() => null);
@@ -180,7 +181,7 @@
             if ((await get(id))?.status !== 'uploading') return;
             const started = Date.now();
             for (let attempt = 0; ; attempt++) {
-              try { await call('/api/upload/chunk', { method: 'POST', headers: await chunkHeaders(j, f, i), body: chunkForm(j, f, i) }, signal); break; }
+              try { await call('/api/upload/chunk', { method: 'POST', headers: await chunkHeaders(j, f, i), body: chunkForm(j, f, i) }, signal, CHUNK_TIMEOUT); break; }
               catch (e) { if (signal.aborted || !e.network || attempt >= 2) throw e; await sleep(1000 * 2 ** attempt); }
             }
             const rate = Math.min(CHUNK, j.size - i * CHUNK) / Math.max(0.05, (Date.now() - started) / 1000);

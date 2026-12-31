@@ -662,4 +662,6 @@ app.use((err, _req, res, _next) => {
   res.status(status).json({ success: false, error: status === 500 ? 'Server error' : 'Bad request' });
 });
 
-app.listen(process.env.PORT || 8080, '0.0.0.0', () => console.log('QaisyPro TITAN Ready'));
+const server = app.listen(process.env.PORT || 8080, '0.0.0.0', () => console.log('QaisyPro TITAN Ready'));
+// Node cuts a request after 5 minutes by default; one chunk on a slow line can take longer (Railway's limit is 15)
+server.requestTimeout = 15 * 60 * 1000;
