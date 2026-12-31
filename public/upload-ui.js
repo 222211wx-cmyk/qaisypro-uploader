@@ -120,6 +120,8 @@ async function upload() {
   closePanels();
   const f = current;
   askNotifications();
+  // wait for the copy started at pick time (or try it again if it failed)
+  if (!(await hold(f)) || current !== f) return;
   const sig = editor.signature(f);
   const old = [...jobs.values()].find((j) => sameFile(j, f) && (j.sig || '') === sig && (j.quality || 'original') === quality);
   if (old) { await QU.saveFile(old.id, f); focusId = old.id; return isRunning(old) ? null : resumeJob(old.id); }
@@ -155,7 +157,7 @@ async function resumeJob(id) {
     const server = await QU.serverStatus(id).catch(() => null);
     // nothing left to send (only publishing) needs no file; otherwise ask for the same file again
     if (!server || (!server.done && !server.processing && server.uploaded.length < jobs.get(id).total)) {
-      repickId = id; say(() => t().upRepick); $('fileInput').click(); return;
+      repickId = id; say(() => t().upRepick); pickFile(); return;
     }
   }
   const j = await QU.set(id, (x) => { x.status = 'uploading'; x.labels = labels(); });
@@ -216,7 +218,8 @@ async function reattach(f) {
   const id = repickId; repickId = null;
   const j = jobs.get(id);
   if (!j) return false;
-  if (!sameFile(j, f)) { say(() => t().upWrongFile); return true; }
+  // phones often give a re-picked file a new date, so name and size decide here
+  if (j.name !== f.name || j.size !== f.size) { say(() => t().upWrongFile); return true; }
   await QU.saveFile(id, f);
   await resumeJob(id);
   return true;

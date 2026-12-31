@@ -360,8 +360,16 @@ function goBack(){
 function search(){ renderProjects(); if($('q').value.trim()) openPanel('projectPanel'); else closePanels(); }
 
 /* ---------- import ---------- */
-function pickFile(){ $('fileInput').click(); }
-$('fileInput').addEventListener('change',()=>{ const f=$('fileInput').files[0]; if(f) setFile(f); $('fileInput').value=''; });
+// cleared before opening, never right after picking: the chosen file stays in the input
+function pickFile(){ $('fileInput').value=''; $('fileInput').click(); }
+$('fileInput').addEventListener('change',()=>{ const f=$('fileInput').files[0]; if(f) setFile(f); });
+// take the file off the phone as soon as it is picked
+function hold(f){
+  const note=msg=>{ if(current===f) say(msg); };
+  note(()=>t().reading+' 0%');
+  return QU.keep(f,p=>note(()=>`${t().reading} ${p}%`))
+    .then(()=>{ note(()=>t().fileReady); return true; },()=>{ note(()=>t().readFail); return false; });
+}
 // drop works anywhere on the page, so a missed drop never opens the file outside the app
 const hasFiles=e=>[...(e.dataTransfer?.types||[])].includes('Files');
 document.addEventListener('dragover',e=>{ if(!hasFiles(e)) return; e.preventDefault(); $('dropZone').classList.add('over'); });
@@ -372,8 +380,8 @@ function setFile(f){
   current=f; currentUrls=null;
   $('fileName').textContent=f.name; delete $('fileName').dataset.i18n;
   showResult();
-  if(repickId) reattach(f);
-  else if(!jobs.size){ setProgress(0); say(''); arena('ready'); }
+  if(repickId) reattach(f).catch(()=>say(()=>t().readFail));
+  else{ if(!jobs.size){ setProgress(0); arena('ready'); } hold(f); }
   resetChrono(); closePanels(); renderStage();
 }
 

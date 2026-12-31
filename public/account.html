@@ -186,10 +186,11 @@ async function add(f) {
 async function addAll(list) {
   $('upMsg').textContent = '';
   for (const f of list) {
-    try { await add(f); } catch (e) { $('upMsg').textContent = e.message === 'File type not allowed' ? `${f.name}: نوع الملف غير مسموح` : e.message; }
+    try { await add(f); } catch (e) { $('upMsg').textContent = e.unreadable ? `${f.name}: تعذرت قراءة الملف من الهاتف. احفظه في الهاتف ثم اختره من جديد` : e.message === 'File type not allowed' ? `${f.name}: نوع الملف غير مسموح` : e.message; }
   }
 }
-$('fileInput').onchange = () => { addAll([...$('fileInput').files]).then(() => { $('fileInput').value = ''; }); };
+$('fileInput').onclick = () => { $('fileInput').value = ''; };
+$('fileInput').onchange = () => addAll([...$('fileInput').files]);
 for (const type of ['dragenter', 'dragover']) $('drop').addEventListener(type, (e) => { e.preventDefault(); $('drop').classList.add('over'); });
 for (const type of ['dragleave', 'drop']) $('drop').addEventListener(type, (e) => { e.preventDefault(); $('drop').classList.remove('over'); });
 $('drop').addEventListener('drop', (e) => addAll([...e.dataTransfer.files]));
