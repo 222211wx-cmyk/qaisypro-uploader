@@ -10,36 +10,26 @@
 <main>
 <nav><a class="brand" href="/pricing">QaisyPro • TITAN</a><span><a href="/pricing">الأسعار</a> &nbsp; <a href="/account">حسابي</a></span></nav>
 <h1>الباقات</h1>
-<p class="muted">ارفع ملفاتك واحصل على روابط سريعة، من المتصفح أو من تطبيقك.</p>
+<p class="muted">ابدأ مجاناً مع <bdi dir="ltr">5GB</bdi> للتجربة. اشترك فقط عندما تحتاج مساحة أكبر.</p>
 <div class="plans">
   <section class="card">
-    <h2>Starter</h2>
-    <div class="price">$0 <small>/ شهرياً</small></div>
-    <ul><li>1GB تخزين</li><li>حد أقصى 100MB للملف</li><li>تقطيع ذكي 2MB</li><li>معالجة الفيديو حتى 720p</li></ul>
+    <h2>Free</h2>
+    <div class="price">0 € <small>/ دون انتهاء</small></div>
+    <ul><li><bdi dir="ltr">5GB</bdi> تخزين</li><li>حد أقصى <bdi dir="ltr">500MB</bdi> للملف</li><li>مفتاح API</li><li>معالجة الفيديو حتى 720p</li></ul>
     <button type="button" id="startFree">ابدأ مجاناً واحصل على مفتاحك</button>
     <form id="register" hidden>
       <input type="email" id="email" required autocomplete="email" placeholder="بريدك الإلكتروني" aria-label="البريد الإلكتروني">
       <button>إنشاء المفتاح</button>
       <p class="msg" id="registerMsg" role="alert"></p>
     </form>
+    <p class="muted"><a href="/account">أو ادخل بحساب GDNA</a></p>
     <div id="created" hidden>
       <p><strong>هذا مفتاحك. انسخه الآن، لن يظهر مرة أخرى.</strong></p>
       <code id="key"></code>
       <div class="row" style="margin-top:10px"><button type="button" id="copyKey">نسخ المفتاح</button><a href="/account">افتح لوحتي</a></div>
     </div>
   </section>
-  <section class="card hot">
-    <h2>Creator Pro</h2>
-    <div class="price">$9 <small>/ شهرياً</small></div>
-    <ul><li>100GB تخزين</li><li>حد أقصى 2GB للملف</li><li>فك ضغط ZIP</li><li>ضغط 1080p</li></ul>
-    <button type="button" data-buy="pro">اشترك الآن</button>
-  </section>
-  <section class="card">
-    <h2>API Business</h2>
-    <div class="price">$29 <small>/ شهرياً</small></div>
-    <ul><li>500GB تخزين</li><li>مفتاح API كامل للربط في المواقع والتطبيقات</li><li>أولوية معالجة</li></ul>
-    <button type="button" data-buy="business">اشترك الآن</button>
-  </section>
+  <div id="paid" style="display:contents"></div>
 </div>
 <dialog id="pay" aria-labelledby="payTitle">
   <div class="dialog-head"><h2 id="payTitle"></h2><button type="button" class="ghost" id="closePay" aria-label="إغلاق">✕</button></div>
@@ -96,21 +86,19 @@ $('register').onsubmit = async (e) => {
   } finally { button.disabled = false; }
 };
 let plan, info;
-const NAMES = { pro: 'Creator Pro', business: 'API Business' };
 const fail = (err) => {
   $('payMsg').textContent = err.status === 400 ? 'تأكد من البريد ورقم العملية وعنوان محفظتك.' : err.status === 409 ? 'رقم العملية هذا مستعمل من قبل.' : err.message;
 };
-for (const button of document.querySelectorAll('[data-buy]')) {
-  button.onclick = async () => {
-    plan = button.dataset.buy;
+async function openPay(id, name) {
+    plan = id;
     $('payMsg').textContent = ''; $('done').hidden = true; $('options').hidden = true; $('tx').value = ''; $('sender').value = '';
-    $('payTitle').textContent = NAMES[plan];
+    $('payTitle').textContent = name;
     $('pay').showModal();
     try {
       info = await api('/api/saas/plans');
     } catch (err) { return fail(err); }
     $('options').hidden = false;
-    const price = info.plans.find((p) => p.id === plan).price;
+    const price = info.plans.find((p) => p.id === plan).usdc;
     $('cryptoForm').hidden = !info.crypto;
     if (info.crypto) {
       $('amount').textContent = `${price} USDC`;
@@ -120,8 +108,25 @@ for (const button of document.querySelectorAll('[data-buy]')) {
     $('noPay').hidden = Boolean(info.crypto || info.card[plan]);
     $('contact').hidden = !info.contact;
     $('contactValue').textContent = info.contact;
-  };
 }
+// the paid cards come from the server, so prices are written in one place
+(async () => {
+  const { plans } = await api('/api/saas/plans');
+  for (const p of plans.filter((p) => p.price)) {
+    const card = document.createElement('section');
+    card.className = p.id === 'pro' ? 'card hot' : 'card';
+    card.innerHTML = `<h2></h2><div class="price">${+p.price} € <small>/ 30 يوماً</small></div>
+      <ul><li><bdi dir="ltr">${size(p.quota_bytes)}</bdi> تخزين</li><li>حد أقصى <bdi dir="ltr">2GB</bdi> للملف</li><li>فك ضغط ZIP وضغط 1080p</li><li class="muted">أو <bdi dir="ltr">${+p.usdc} USDC</bdi></li></ul>
+      <button type="button">اشترك الآن</button>`;
+    card.querySelector('h2').textContent = p.name;
+    card.querySelector('button').onclick = () => openPay(p.id, `${p.name} — ${p.price} €`);
+    $('paid').append(card);
+    if (new URLSearchParams(location.search).get('plan') === p.id) openPay(p.id, `${p.name} — ${p.price} €`);
+  }
+  // a signed-in subscriber pays for the account they are using
+  const key = sessionStorage.getItem('titan_key') || localStorage.getItem('titan_key');
+  if (key) $('payEmail').value = (await api('/api/saas/me', { headers: { authorization: 'Bearer ' + key } })).email;
+})().catch(() => {});
 $('closePay').onclick = () => $('pay').close();
 $('copyWallet').onclick = () => copy($('copyWallet'), info.crypto.address);
 function finished(text, key) {

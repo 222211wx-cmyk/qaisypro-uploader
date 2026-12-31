@@ -14,10 +14,16 @@
   <label for="keyInput">مفتاحك</label>
   <input id="keyInput" type="password" required autocomplete="off" placeholder="titan_live_..." dir="ltr">
   <button>دخول</button>
+  <button type="button" class="ghost" id="gdna">الدخول بحساب GDNA</button>
   <p class="msg" id="loginMsg" role="alert"></p>
-  <p class="muted">ليس لديك مفتاح؟ <a href="/pricing">ابدأ مجاناً</a></p>
+  <p class="muted">ليس لديك مفتاح؟ <a href="/pricing">ابدأ مجاناً مع 5GB</a></p>
 </form>
 <div id="panel" hidden>
+  <section class="card hot" id="warn" hidden role="status">
+    <h2 id="warnTitle"></h2>
+    <p id="warnText"></p>
+    <div class="row" id="offers"></div>
+  </section>
   <section class="card">
     <h2 id="plan"></h2>
     <p class="muted" id="who"></p>
@@ -25,6 +31,8 @@
     <p><bdi id="used" dir="ltr"></bdi> — المتبقي <bdi id="left" dir="ltr"></bdi></p>
     <p class="muted">أقصى حجم للملف: <bdi id="maxFile" dir="ltr"></bdi></p>
     <p id="state"></p>
+    <p id="linked" class="muted" hidden>✓ مرتبط بحساب GDNA</p>
+    <p><button type="button" class="ghost" id="link" hidden>ربط بحساب GDNA</button></p>
     <div class="row"><a class="btn" href="/pricing" style="text-decoration:none">ترقية الباقة</a><button type="button" class="ghost" id="logout">خروج</button></div>
   </section>
   <section class="card">
@@ -52,7 +60,7 @@
   <section class="card">
     <h2>مفتاحك</h2>
     <code id="masked"></code>
-    <p><button type="button" id="copyKey">نسخ المفتاح</button></p>
+    <p><button type="button" id="copyKey">نسخ المفتاح</button> <button type="button" id="makeKey" hidden>إنشاء مفتاح API</button></p>
     <p class="muted">احتفظ به على خادمك فقط. لا تضعه في كود صفحة يراها الزوار.</p>
   </section>
   <section class="card">
@@ -94,7 +102,7 @@ const button = (parent, text, onclick, ghost) => { const b = node(parent, 'butto
 async function refresh() {
   me = await api('/api/saas/me', { headers: bearer() });
   const percent = Math.min(100, me.used_bytes / me.quota_bytes * 100);
-  $('plan').textContent = `${me.planName} — $${me.price} / شهرياً`;
+  $('plan').textContent = `${me.planName} — ${me.price} € / شهرياً`;
   $('who').textContent = me.email;
   $('bar').firstElementChild.style.width = percent + '%';
   $('bar').setAttribute('aria-valuenow', Math.round(percent));
@@ -103,9 +111,27 @@ async function refresh() {
   $('maxFile').textContent = size(me.max_file_bytes);
   $('state').textContent = 'حالة الاشتراك: ' + ({ active: 'نشط', expired: 'منتهي', inactive: 'موقوف' })[me.status]
     + (me.expires_at ? ` (${me.status === 'expired' ? 'انتهى' : 'ينتهي'} في ${me.expires_at.slice(0, 10)})` : '');
+  $('linked').hidden = !me.gdna_linked;
+  $('link').hidden = me.gdna_linked;
+  await warn(Boolean(me.warning));
   const paid = me.plan !== 'starter';
   $('quality').querySelector('[value="1080p"]').disabled = !paid;
   $('dropHint').textContent = `حتى ${size(me.max_file_bytes)} للملف${paid ? '' : ' · ZIP و1080p للباقات المدفوعة · المعالجة حتى 720p'}`;
+}
+
+// shown when the space is nearly full, or when a file did not fit
+let plans;
+async function warn(show) {
+  $('warn').hidden = !show;
+  if (!show) return;
+  plans ||= (await api('/api/saas/plans')).plans;
+  $('warnTitle').textContent = me.remaining_bytes === 0 ? 'امتلأت مساحتك' : me.warning ? `استعملت ${me.percent}% من مساحتك` : 'المساحة المتبقية لا تكفي';
+  $('warnText').textContent = `بقي لك ${size(me.remaining_bytes)}. اختر باقة أكبر إن أردت:`;
+  $('offers').textContent = '';
+  for (const p of plans.filter((p) => p.price && p.quota_bytes > me.quota_bytes)) {
+    const a = node($('offers'), 'a', `${p.price} € — ${size(p.quota_bytes)}`); a.className = 'btn'; a.href = `/pricing?plan=${p.id}`;
+  }
+  if (!$('offers').children.length) $('warnText').textContent = `بقي لك ${size(me.remaining_bytes)}. احذف ملفات قديمة لتوفير المساحة.`;
 }
 
 async function loadFiles() {
@@ -177,6 +203,7 @@ async function add(f) {
   if (old) { await QU.saveFile(old.id, f); return old.status === 'uploading' ? null : resume(old.id); }
   const paid = me.plan !== 'starter';
   if (f.size > me.max_file_bytes) throw new Error(`${f.name}: أكبر من حد باقتك (${size(me.max_file_bytes)})`);
+  if (f.size > me.remaining_bytes) await warn(true);
   if (f.size > me.remaining_bytes) throw new Error(`${f.name}: المساحة المتبقية لا تكفي`);
   if (!paid && /\.zip$/i.test(f.name)) throw new Error('فك ضغط ZIP للباقات المدفوعة فقط');
   const j = await QU.create(f, labels, $('quality').value, null, me.email);
@@ -212,14 +239,34 @@ setInterval(() => { if (navigator.onLine) for (const j of jobs.values()) if (j.s
 window.addEventListener('pagehide', () => { QU.closing = true; });
 window.addEventListener('pageshow', () => { QU.closing = false; });
 
+// a GDNA sign-in holds a temporary token, not the API key
+function showKey(value) {
+  const temporary = value.startsWith('titan_live_s_');
+  $('masked').textContent = temporary ? '••••••••' : value.slice(0, 15) + '…' + value.slice(-4);
+  $('copyKey').hidden = temporary; $('makeKey').hidden = !temporary;
+  $('copyKey').onclick = () => copy($('copyKey'), value);
+}
+$('makeKey').onclick = async () => {
+  if (!confirm('سيُنشأ مفتاح جديد، وأي مفتاح قديم يتوقف عن العمل. متابعة؟')) return;
+  try {
+    const { api_key } = await api('/api/saas/key', { method: 'POST', headers: bearer() });
+    showKey(api_key); $('masked').textContent = api_key;
+  } catch (err) { $('fileMsg').textContent = err.message; }
+};
+const toGdna = async (headers, out) => {
+  try { location.href = (await api('/api/saas/gdna/start', { method: 'POST', headers })).url; }
+  catch (err) { $(out).textContent = err.message; }
+};
+$('gdna').onclick = () => toGdna({}, 'loginMsg');
+$('link').onclick = () => toGdna(bearer(), 'fileMsg');
+
 async function load(value) {
   key = value;
   await refresh();
   localStorage.setItem('titan_key', key); // asked once per device, until logout
   sessionStorage.removeItem('titan_key');
   QU.token = key; QU.owner = me.email;
-  $('masked').textContent = key.slice(0, 15) + '…' + key.slice(-4);
-  $('copyKey').onclick = () => copy($('copyKey'), key);
+  showKey(key);
   $('login').hidden = true; $('panel').hidden = false;
   await Promise.all([loadFiles(), restore()]).catch((e) => { $('fileMsg').textContent = e.message; });
 }
@@ -229,13 +276,26 @@ $('login').onsubmit = async (e) => {
   try { await load($('keyInput').value.trim()); $('keyInput').value = ''; }
   catch (err) { $('loginMsg').textContent = err.status === 401 ? 'المفتاح غير معروف.' : err.message; }
 };
-$('logout').onclick = () => {
+$('logout').onclick = async () => {
   for (const id of jobs.keys()) QU.stopEverywhere(id); // kept in this browser; they continue at the next login
+  await api('/api/saas/gdna/logout', { method: 'POST', headers: bearer() }).catch(() => {});
   localStorage.removeItem('titan_key'); sessionStorage.removeItem('titan_key'); location.reload();
 };
-// pricing.html hands a new key over in sessionStorage, so that one comes first
+// what the GDNA sign-in came back with; it travels after "#" so servers never log it
+const back = new URLSearchParams(location.hash.slice(1));
+if (location.hash) history.replaceState(null, '', location.pathname);
+if (back.get('session')) sessionStorage.setItem('titan_key', back.get('session'));
+const notes = {
+  none: 'سجل الدخول في gdnaarena.app أولاً، ثم اضغط الزر مرة أخرى.',
+  exists: 'هذا البريد له حساب هنا. ادخل بمفتاحك ثم اضغط «ربط بحساب GDNA».',
+  taken: 'حساب GDNA هذا مرتبط بحساب آخر.',
+  failed: 'لم يكتمل الدخول، عاود المحاولة.',
+};
+const note = notes[back.get('gdna')] || '';
+$('loginMsg').textContent = note;
+// pricing.html and the GDNA sign-in hand a new key over in sessionStorage, so that one comes first
 const saved = sessionStorage.getItem('titan_key') || localStorage.getItem('titan_key');
-if (saved) load(saved).catch((err) => {
+if (saved) load(saved).then(() => { $('fileMsg').textContent = note; }).catch((err) => {
   if (err.status === 401) localStorage.removeItem('titan_key');
   $('loginMsg').textContent = err.message;
 });

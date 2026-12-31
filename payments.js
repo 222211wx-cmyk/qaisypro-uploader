@@ -3,11 +3,10 @@
 // is made before paying and its key is shown in the browser that pays.
 import crypto from 'crypto';
 import { hasSession } from './auth.js';
-import { PLANS, SaasError, query, transaction, cleanEmail, registerFree, activate } from './saas.js';
+import { PLANS, PAID, SaasError, query, transaction, cleanEmail, registerFree, activate } from './saas.js';
 
-const PAID = ['pro', 'business'];
 const env = (name) => (process.env[name] || '').trim();
-const paidPlan = (plan) => { if (!PAID.includes(plan)) throw new SaasError(400, 'plan must be pro or business'); return plan; };
+const paidPlan = (plan) => { if (!PAID.includes(plan)) throw new SaasError(400, `plan must be one of: ${PAID.join(', ')}`); return plan; };
 const wallet = () => (env('CRYPTO_WALLET_ADDRESS') ? { address: env('CRYPTO_WALLET_ADDRESS'), network: env('CRYPTO_NETWORK') } : null);
 const stripeLink = (plan) => {
   const link = env(`STRIPE_PAYMENT_LINK_${plan.toUpperCase()}`);
@@ -56,13 +55,13 @@ export function verifyStripe(body, header, secret, now = Date.now() / 1000) {
 
 // Activates only when the buyer and the price both match; anything else waits for the admin.
 async function paidSession(session) {
-  if (session.payment_status !== 'paid' || session.currency !== 'usd') return 'ignored';
-  const ref = /^titan_(pro|business)_(\d+)$/.exec(session.client_reference_id || '');
+  if (session.payment_status !== 'paid' || session.currency !== 'eur') return 'ignored';
+  const ref = /^titan_([a-z]+)_(\d+)$/.exec(session.client_reference_id || '');
   const amount = session.amount_subtotal;
-  const plan = ref?.[1] || PAID.find((p) => PLANS[p].price * 100 === amount);
+  const plan = PAID.find((p) => p === ref?.[1]) || PAID.find((p) => PLANS[p].price * 100 === amount);
   if (!plan) return 'ignored'; // something else sold on the same Stripe account
   return transaction(async (q) => {
-    const [account] = ref ? await q('SELECT email, is_active FROM titan.titan_subscribers WHERE id = $1', [Number(ref[2])]) : [];
+    const [account] = ref && plan === ref[1] ? await q('SELECT email, is_active FROM titan.titan_subscribers WHERE id = $1', [Number(ref[2])]) : [];
     let email = account?.email;
     if (!email) { try { email = cleanEmail(session.customer_details?.email); } catch { return 'ignored'; } }
     const automatic = Boolean(account?.is_active) && amount === PLANS[plan].price * 100;
@@ -82,7 +81,7 @@ export function paymentRoutes(app, { api, takeSignup }) {
   app.get('/api/saas/plans', (_req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     res.json({
-      plans: Object.entries(PLANS).map(([id, p]) => ({ id, price: p.price, quota_bytes: p.quota, max_file_bytes: p.maxFile })),
+      plans: Object.entries(PLANS).map(([id, p]) => ({ id, name: p.name, price: p.price, usdc: p.usdc, quota_bytes: p.quota, max_file_bytes: p.maxFile })),
       crypto: wallet(),
       card: Object.fromEntries(PAID.map((p) => [p, Boolean(stripeLink(p))])),
       contact: env('PAY_CONTACT'),
@@ -98,7 +97,7 @@ export function paymentRoutes(app, { api, takeSignup }) {
     if (used) throw new SaasError(409, 'This transaction was already used');
     const { api_key } = await ensureAccount(email, req, takeSignup);
     await query(`INSERT INTO titan.titan_payments (email, plan, amount_usd, tx_hash, sender_wallet)
-      VALUES ($1, $2, $3, $4, $5) ON CONFLICT (email, tx_hash) DO NOTHING`, [email, plan, PLANS[plan].price, tx, sender]);
+      VALUES ($1, $2, $3, $4, $5) ON CONFLICT (email, tx_hash) DO NOTHING`, [email, plan, PLANS[plan].usdc, tx, sender]);
     res.status(201).json({ success: true, status: 'pending', ...(api_key ? { api_key } : {}) });
   }));
 
