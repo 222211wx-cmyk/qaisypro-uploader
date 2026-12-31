@@ -42,7 +42,7 @@ const isInternal = (req) => Boolean(env('TITAN_INTERNAL_SECRET')) && CORS_ORIGIN
   && same(req.get('x-titan-internal') || '', env('TITAN_INTERNAL_SECRET'));
 
 export const PERMIT_TYPES = ['mp4', 'm4v', 'mov', 'webm'];
-const SESSION_MS = 7 * 24 * 3600e3;
+const SESSION_MS = 400 * 24 * 3600e3; // the longest a browser keeps a cookie; renewed on every visit
 const COOKIE = 'titan_admin';
 
 // "v1.<payload>.<signature>" signed with TITAN_PERMIT_SECRET
@@ -142,10 +142,16 @@ export function rateLimit(req, res, next) {
 const LOGIN_TRIES = 5, LOGIN_WINDOW = 15 * 60e3;
 const attempts = new Map(); // ip -> { count, until }
 setInterval(() => { for (const [ip, t] of attempts) if (t.until < Date.now()) attempts.delete(ip); }, 60e3).unref();
+function signIn(res, key) {
+  const expires = String(Date.now() + SESSION_MS);
+  res.setHeader('Set-Cookie', `${COOKIE}=${expires}.${hmac(key, expires)}; Max-Age=${SESSION_MS / 1000}; Path=/api; HttpOnly; Secure; SameSite=Strict`);
+}
 export function adminRoutes(app) {
   app.get('/api/admin/session', (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
-    return hasSession(req) ? res.json({ success: true }) : deny(res, 401, 'Unauthorized');
+    if (!hasSession(req)) return deny(res, 401, 'Unauthorized');
+    signIn(res, sessionKey());
+    res.json({ success: true });
   });
   app.post('/api/admin/login', (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
@@ -162,8 +168,7 @@ export function adminRoutes(app) {
     tries.count++;
     if (!same(req.body?.password ?? '', env('TITAN_ADMIN_PASSWORD'))) return deny(res, 401, 'Wrong password');
     attempts.delete(ip);
-    const expires = String(now + SESSION_MS);
-    res.setHeader('Set-Cookie', `${COOKIE}=${expires}.${hmac(key, expires)}; Max-Age=${SESSION_MS / 1000}; Path=/api; HttpOnly; Secure; SameSite=Strict`);
+    signIn(res, key);
     res.json({ success: true });
   });
 }
