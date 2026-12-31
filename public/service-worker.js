@@ -1,7 +1,7 @@
 // QaisyPro TITAN service worker: background upload, Background Sync, Background Fetch.
 importScripts('/upload-core.js');
 
-const CACHE = 'qaisypro-shell-v9';
+const CACHE = 'qaisypro-shell-v10';
 const SHELL = ['/', '/index.html', '/i18n.js', '/editor.js', '/upload-core.js', '/upload-ui.js', '/embed.js', '/admin.js'];
 
 self.addEventListener('install', (e) => {
