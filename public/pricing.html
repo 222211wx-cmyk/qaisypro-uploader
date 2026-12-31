@@ -124,7 +124,7 @@ async function openPay(id, name) {
     if (new URLSearchParams(location.search).get('plan') === p.id) openPay(p.id, `${p.name} — ${p.price} €`);
   }
   // a signed-in subscriber pays for the account they are using
-  const key = sessionStorage.getItem('titan_key');
+  const key = sessionStorage.getItem('titan_key') || localStorage.getItem('titan_key');
   if (key) $('payEmail').value = (await api('/api/saas/me', { headers: { authorization: 'Bearer ' + key } })).email;
 })().catch(() => {});
 $('closePay').onclick = () => $('pay').close();

@@ -263,7 +263,8 @@ $('link').onclick = () => toGdna(bearer(), 'fileMsg');
 async function load(value) {
   key = value;
   await refresh();
-  sessionStorage.setItem('titan_key', key);
+  localStorage.setItem('titan_key', key); // asked once per device, until logout
+  sessionStorage.removeItem('titan_key');
   QU.token = key; QU.owner = me.email;
   showKey(key);
   $('login').hidden = true; $('panel').hidden = false;
@@ -278,7 +279,7 @@ $('login').onsubmit = async (e) => {
 $('logout').onclick = async () => {
   for (const id of jobs.keys()) QU.stopEverywhere(id); // kept in this browser; they continue at the next login
   await api('/api/saas/gdna/logout', { method: 'POST', headers: bearer() }).catch(() => {});
-  sessionStorage.removeItem('titan_key'); location.reload();
+  localStorage.removeItem('titan_key'); sessionStorage.removeItem('titan_key'); location.reload();
 };
 // what the GDNA sign-in came back with; it travels after "#" so servers never log it
 const back = new URLSearchParams(location.hash.slice(1));
@@ -292,8 +293,12 @@ const notes = {
 };
 const note = notes[back.get('gdna')] || '';
 $('loginMsg').textContent = note;
-const saved = sessionStorage.getItem('titan_key');
-if (saved) load(saved).then(() => { $('fileMsg').textContent = note; }).catch((err) => { $('loginMsg').textContent = err.message; });
+// pricing.html and the GDNA sign-in hand a new key over in sessionStorage, so that one comes first
+const saved = sessionStorage.getItem('titan_key') || localStorage.getItem('titan_key');
+if (saved) load(saved).then(() => { $('fileMsg').textContent = note; }).catch((err) => {
+  if (err.status === 401) localStorage.removeItem('titan_key');
+  $('loginMsg').textContent = err.message;
+});
 </script>
 </body>
 </html>
