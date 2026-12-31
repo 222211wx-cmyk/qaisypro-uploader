@@ -1,7 +1,9 @@
 // Resumable upload engine, shared by the page and service-worker.js.
 // Progress and the file itself live in IndexedDB, so either side can continue an upload.
 (() => {
-  const CHUNK = 2 * 1024 * 1024;
+  const CHUNK = 2 * 1024 * 1024; // the server's largest piece
+  const SMALL = 512 * 1024; // new uploads: a slow phone line loses little and the bar keeps moving
+  const chunkOf = (j) => j.chunk || CHUNK; // jobs saved before have no size of their own
   const CHUNK_TIMEOUT = 14 * 60 * 1000; // a slow phone line (3 KB/s) needs over 10 minutes for one chunk
   const inSW = typeof window === 'undefined';
   const MAX_FILE = 1000 * CHUNK; // same limits as server.js
@@ -70,8 +72,8 @@
   }
 
   const total = (size) => Math.max(1, Math.ceil(size / CHUNK));
-  const bytes = (j) => j.done.reduce((n, i) => n + Math.min(CHUNK, j.size - i * CHUNK), 0);
-  const percent = (j) => (j.status === 'done' ? 100 : j.size ? Math.min(99, Math.floor(bytes(j) / j.size * 100)) : 0);
+  const bytes = (j) => j.done.reduce((n, i) => n + Math.min(chunkOf(j), j.size - i * chunkOf(j)), 0);
+  const percent = (j) => (j.status === 'done' ? 100 : j.size ? Math.min(99, Math.floor((bytes(j) + (j.sent || 0)) / j.size * 100)) : 0);
 
   const registration = async () => (inSW ? self.registration : navigator.serviceWorker?.getRegistration());
 
@@ -124,9 +126,10 @@
     if (!TYPES.test(f.name)) throw new Error('File type not allowed');
     if (f.size > MAX_FILE) throw new Error('File too large (max 2 GB)');
     await keep(f); // an unreadable file must not leave a half-made job behind
+    const chunk = Math.min(CHUNK, Math.max(SMALL, Math.ceil(f.size / 1000))); // at most 1000 pieces
     const job = {
-      id: crypto.randomUUID(), name: f.name, size: f.size, type: f.type, modified: f.lastModified,
-      total: total(f.size), done: [], status: 'uploading', bg: false, speed: 0, created: Date.now(), labels, quality, edits, ...(owner ? { owner } : {}),
+      chunk, id: crypto.randomUUID(), name: f.name, size: f.size, type: f.type, modified: f.lastModified,
+      total: Math.max(1, Math.ceil(f.size / chunk)), done: [], status: 'uploading', bg: false, speed: 0, created: Date.now(), labels, quality, edits, ...(owner ? { owner } : {}),
     };
     await tx('jobs', 'readwrite', (s) => s.put(job));
     await saveFile(job.id, f);
@@ -134,11 +137,25 @@
   }
 
   // network trouble (offline, restart of the server) is retried; a server "error" is shown
-  async function call(url, options, signal, timeout = 90000) {
+  // fetch cannot report how much of a body has left the phone; XMLHttpRequest can (not in a service worker)
+  const send = (url, { method, headers, body, signal }, onsent) => new Promise((resolve, reject) => {
+    const x = new XMLHttpRequest();
+    x.open(method, url);
+    for (const [k, v] of Object.entries(headers || {})) x.setRequestHeader(k, v);
+    x.upload.onprogress = (e) => onsent(e.loaded);
+    x.onload = () => resolve({ status: x.status, ok: x.status >= 200 && x.status < 300, json: async () => JSON.parse(x.responseText) });
+    x.onerror = x.onabort = () => reject(new Error('Network error'));
+    if (signal?.aborted) return reject(new Error('Aborted'));
+    signal?.addEventListener('abort', () => x.abort(), { once: true });
+    x.send(body);
+  });
+
+  async function call(url, options, signal, timeout = 90000, onsent = null) {
     let res, data;
     const limit = AbortSignal.timeout ? AbortSignal.timeout(timeout) : null;
     try {
-      res = await fetch(url, { ...options, cache: 'no-store', signal: signal && limit && AbortSignal.any ? AbortSignal.any([signal, limit]) : signal || limit || undefined });
+      const opts = { ...options, cache: 'no-store', signal: signal && limit && AbortSignal.any ? AbortSignal.any([signal, limit]) : signal || limit || undefined };
+      res = onsent && self.XMLHttpRequest ? await send(url, opts, onsent) : await fetch(url, opts);
       data = await res.json().catch(() => null);
     } catch (e) {
       throw Object.assign(e, { network: true });
@@ -158,14 +175,14 @@
   async function serverStatus(id, signal) {
     const s = await call('/api/upload/status/' + encodeURIComponent(id), { headers: await auth(id) }, signal);
     const j = await get(id);
-    s.uploaded = s.uploadedChunks.filter((i) => !j || s.chunkSizes[i] === Math.min(CHUNK, j.size - i * CHUNK));
+    s.uploaded = s.uploadedChunks.filter((i) => !j || s.chunkSizes[i] === Math.min(chunkOf(j), j.size - i * chunkOf(j)));
     return s;
   }
 
   async function chunkHeaders(j, f, i) {
     const headers = await auth(j.id);
     if (crypto.subtle) {
-      const hash = await crypto.subtle.digest('SHA-256', await f.slice(i * CHUNK, (i + 1) * CHUNK).arrayBuffer());
+      const hash = await crypto.subtle.digest('SHA-256', await f.slice(i * chunkOf(j), (i + 1) * chunkOf(j)).arrayBuffer());
       headers['x-chunk-sha256'] = Array.from(new Uint8Array(hash), (b) => b.toString(16).padStart(2, '0')).join('');
     }
     return headers;
@@ -175,7 +192,7 @@
     const fd = new FormData();
     fd.append('uploadId', j.id);
     fd.append('index', i);
-    fd.append('chunk', f.slice(i * CHUNK, (i + 1) * CHUNK), 'chunk');
+    fd.append('chunk', f.slice(i * chunkOf(j), (i + 1) * chunkOf(j)), 'chunk');
     return fd;
   }
 
@@ -198,7 +215,7 @@
         const server = await serverStatus(id, signal);
         if (server.done) return await complete(id, server.done);
         // the server is the truth about which chunks exist
-        j = await set(id, (x) => { x.done = server.uploaded.filter((i) => i < x.total); x.error = ''; });
+        j = await set(id, (x) => { x.done = server.uploaded.filter((i) => i < x.total); x.error = ''; x.sent = 0; });
         if (!active(j)) return;
         const have = new Set(j.done);
         const missing = Array.from({ length: j.total }, (_, i) => i).filter((i) => !have.has(i));
@@ -209,13 +226,25 @@
           for (const i of missing) {
             if ((await get(id))?.status !== 'uploading') return;
             const started = Date.now();
+            const size = Math.min(chunkOf(j), j.size - i * chunkOf(j));
+            let shownAt = 0, showing = null;
+            const onsent = (loaded) => {
+              if (Date.now() - shownAt < 1000) return;
+              shownAt = Date.now();
+              showing = set(id, (x) => { if (x.status === 'uploading' && !x.done.includes(i)) x.sent = Math.min(loaded, size); });
+            };
             for (let attempt = 0; ; attempt++) {
-              try { await call('/api/upload/chunk', { method: 'POST', headers: await chunkHeaders(j, f, i), body: chunkForm(j, f, i) }, signal, CHUNK_TIMEOUT); break; }
-              catch (e) { if (signal.aborted || !e.network || attempt >= 2) throw e; await sleep(1000 * 2 ** attempt); }
+              try { await call('/api/upload/chunk', { method: 'POST', headers: await chunkHeaders(j, f, i), body: chunkForm(j, f, i) }, signal, CHUNK_TIMEOUT, onsent); break; }
+              catch (e) {
+                await showing; await set(id, (x) => { x.sent = 0; });
+                if (signal.aborted || !e.network || attempt >= 2) throw e;
+                await sleep(1000 * 2 ** attempt);
+              }
             }
-            const rate = Math.min(CHUNK, j.size - i * CHUNK) / Math.max(0.05, (Date.now() - started) / 1000);
+            const rate = size / Math.max(0.05, (Date.now() - started) / 1000);
             await set(id, (x) => {
               if (!x.done.includes(i)) x.done.push(i);
+              x.sent = 0;
               x.speed = x.speed ? x.speed * 0.7 + rate * 0.3 : rate;
             });
           }
