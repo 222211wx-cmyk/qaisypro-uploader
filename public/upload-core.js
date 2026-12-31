@@ -31,7 +31,35 @@
   const get = (id) => tx('jobs', 'readonly', (s) => s.get(id));
   const all = () => tx('jobs', 'readonly', (s) => s.getAll());
   const file = async (id) => memory.get(id) || tx('files', 'readonly', (s) => s.get(id));
-  async function saveFile(id, f) {
+
+  // A phone hands the page a temporary reference to the picked file (gallery, Drive, WhatsApp) that can
+  // stop being readable a moment later. Copy the bytes into the browser at once and upload the copy.
+  const COPY_MAX = 500 * 1024 * 1024; // bigger files would exhaust a phone's memory: read in place
+  const copies = new WeakMap();
+  async function copy(f, onprogress) {
+    const parts = [];
+    for (let at = 0; at < f.size; at += CHUNK) {
+      for (let attempt = 0; ; attempt++) {
+        try { parts.push(new Blob([await f.slice(at, at + CHUNK).arrayBuffer()])); break; }
+        catch { if (attempt >= 3) throw Object.assign(new Error('The phone did not let the browser read this file'), { unreadable: true }); await sleep(500 * 2 ** attempt); }
+      }
+      onprogress?.(Math.min(100, Math.round((at + CHUNK) / f.size * 100)));
+    }
+    return new File(parts, f.name, { type: f.type, lastModified: f.lastModified });
+  }
+  function keep(f, onprogress) {
+    if (f.size > COPY_MAX) return Promise.resolve(f);
+    let p = copies.get(f);
+    if (!p) {
+      p = copy(f, onprogress);
+      copies.set(f, p);
+      p.then((c) => copies.set(c, p), () => copies.delete(f)); // the copy is never copied again
+    }
+    return p;
+  }
+
+  async function saveFile(id, file) {
+    const f = await keep(file);
     memory.set(id, f);
     try { await tx('files', 'readwrite', (s) => s.put(f, id)); return true; } catch { return false; }
   }
@@ -95,6 +123,7 @@
   async function create(f, labels, quality = 'original', edits = null, owner = null) {
     if (!TYPES.test(f.name)) throw new Error('File type not allowed');
     if (f.size > MAX_FILE) throw new Error('File too large (max 2 GB)');
+    await keep(f); // an unreadable file must not leave a half-made job behind
     const job = {
       id: crypto.randomUUID(), name: f.name, size: f.size, type: f.type, modified: f.lastModified,
       total: total(f.size), done: [], status: 'uploading', bg: false, speed: 0, created: Date.now(), labels, quality, edits, ...(owner ? { owner } : {}),
@@ -222,7 +251,7 @@
   const locked = async (id) => (navigator.locks ? (await navigator.locks.query()).held.some((l) => l.name === 'qaisy-up-' + id) : running.has(id));
 
   Object.assign(api, {
-    get, all, file, saveFile, remove, create, set, run, locked, percent, bytes, total, notify, chunkForm, chunkHeaders, serverStatus,
+    get, all, file, keep, saveFile, remove, create, set, run, locked, percent, bytes, total, notify, chunkForm, chunkHeaders, serverStatus,
     stop: (id) => running.get(id)?.abort(), // this context only
     stopEverywhere: (id) => { running.get(id)?.abort(); channel?.postMessage({ type: 'abort', id }); },
   });
