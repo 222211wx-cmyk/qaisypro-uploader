@@ -5,11 +5,21 @@ import crypto from 'crypto';
 import pg from 'pg';
 
 const MB = 1024 * 1024, GB = 1024 * MB;
+// price is in euros per 30 days; usdc is what a crypto payer sends for it
 export const PLANS = {
-  starter: { name: 'Starter', price: 0, quota: GB, maxFile: 100 * MB, paidFeatures: false, priority: 0 },
-  pro: { name: 'Creator Pro', price: 9, quota: 100 * GB, maxFile: 2000 * MB, paidFeatures: true, priority: 0 },
-  business: { name: 'API Business', price: 29, quota: 500 * GB, maxFile: 2000 * MB, paidFeatures: true, priority: 1 },
+  starter: { name: 'Free', price: 0, usdc: 0, quota: 5 * GB, maxFile: 500 * MB, paidFeatures: false, priority: 0 },
+  basic: { name: 'Basic', price: 5, usdc: 6, quota: 50 * GB, maxFile: 2000 * MB, paidFeatures: true, priority: 0 },
+  pro: { name: 'Creator Pro', price: 10, usdc: 12, quota: 150 * GB, maxFile: 2000 * MB, paidFeatures: true, priority: 0 },
+  business: { name: 'API Business', price: 20, usdc: 23, quota: 500 * GB, maxFile: 2000 * MB, paidFeatures: true, priority: 1 },
+  max: { name: 'Max', price: 30, usdc: 35, quota: 1024 * GB, maxFile: 2000 * MB, paidFeatures: true, priority: 1 },
 };
+export const PAID = Object.keys(PLANS).filter((id) => PLANS[id].price);
+// the subscriber is warned from this share of the space on
+export const WARN_AT = 80, CRITICAL_AT = 95;
+export function usageOf({ used_bytes, quota_bytes }) {
+  const percent = quota_bytes ? Math.min(100, Math.floor(used_bytes / quota_bytes * 100)) : 100;
+  return { used_bytes, quota_bytes, percent, warning: percent >= CRITICAL_AT ? 'critical' : percent >= WARN_AT ? 'near' : null };
+}
 export const KEY_PREFIX = 'titan_live_';
 export const UPGRADE_URL = '/pricing';
 
@@ -26,7 +36,7 @@ const SCHEMA = `
     id SERIAL PRIMARY KEY,
     email TEXT UNIQUE NOT NULL,
     api_key TEXT UNIQUE NOT NULL,
-    plan TEXT NOT NULL DEFAULT 'starter' CHECK (plan IN ('starter', 'pro', 'business')),
+    plan TEXT NOT NULL DEFAULT 'starter',
     quota_bytes BIGINT NOT NULL,
     used_bytes BIGINT NOT NULL DEFAULT 0,
     max_file_bytes BIGINT NOT NULL,
@@ -37,7 +47,7 @@ const SCHEMA = `
   CREATE TABLE IF NOT EXISTS titan.titan_payments (
     id SERIAL PRIMARY KEY,
     email TEXT NOT NULL,
-    plan TEXT NOT NULL CHECK (plan IN ('pro', 'business')),
+    plan TEXT NOT NULL,
     amount_usd NUMERIC(10,2) NOT NULL,
     tx_hash TEXT NOT NULL,
     status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'rejected')),
@@ -55,7 +65,23 @@ const SCHEMA = `
     size_bytes BIGINT NOT NULL,
     created_at TIMESTAMP NOT NULL DEFAULT NOW()
   );
-  CREATE INDEX IF NOT EXISTS titan_files_owner ON titan.files (subscriber_id, id DESC);`;
+  CREATE INDEX IF NOT EXISTS titan_files_owner ON titan.files (subscriber_id, id DESC);
+  -- tables made before the current plans: the code validates plan names now
+  ALTER TABLE ${TABLE} DROP CONSTRAINT IF EXISTS titan_subscribers_plan_check;
+  ALTER TABLE titan.titan_payments DROP CONSTRAINT IF EXISTS titan_payments_plan_check;
+  UPDATE ${TABLE} SET quota_bytes = ${PLANS.starter.quota}, max_file_bytes = ${PLANS.starter.maxFile}
+    WHERE plan = 'starter' AND quota_bytes < ${PLANS.starter.quota};
+  ALTER TABLE ${TABLE} ADD COLUMN IF NOT EXISTS gdna_id INTEGER UNIQUE;
+  CREATE TABLE IF NOT EXISTS titan.titan_sessions (
+    token_hash TEXT PRIMARY KEY,
+    subscriber_id INTEGER NOT NULL REFERENCES ${TABLE} (id) ON DELETE CASCADE,
+    expires_at TIMESTAMP NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS titan.titan_sso_states (
+    state_hash TEXT PRIMARY KEY,
+    link_to INTEGER REFERENCES ${TABLE} (id) ON DELETE CASCADE,
+    expires_at TIMESTAMP NOT NULL
+  );`;
 
 let pool, ready;
 async function withDatabase(work) {
@@ -90,18 +116,20 @@ export const transaction = (work) => withDatabase(async () => {
 });
 
 // Only the hash of a key is stored: a database leak gives nobody a working key.
-const hashKey = (key) => crypto.createHash('sha256').update(key).digest('hex');
-const newKey = () => KEY_PREFIX + crypto.randomBytes(24).toString('base64url');
+export const hashKey = (key) => crypto.createHash('sha256').update(key).digest('hex');
+export const newKey = () => KEY_PREFIX + crypto.randomBytes(24).toString('base64url');
 
 // timestamps are written and compared in UTC
-const NOW = "(NOW() AT TIME ZONE 'utc')";
+export const NOW = "(NOW() AT TIME ZONE 'utc')";
 const COLUMNS = `id, email, plan, quota_bytes, used_bytes, max_file_bytes, is_active,
-  to_char(expires_at, 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS expires_at, COALESCE(expires_at <= ${NOW}, false) AS expired`;
+  gdna_id, to_char(expires_at, 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS expires_at, COALESCE(expires_at <= ${NOW}, false) AS expired`;
 const subscriber = (row) => row && {
   ...row, quota_bytes: Number(row.quota_bytes), used_bytes: Number(row.used_bytes), max_file_bytes: Number(row.max_file_bytes),
 };
 
-export const findByKey = async (key) => subscriber((await query(`SELECT ${COLUMNS} FROM ${TABLE} WHERE api_key = $1`, [hashKey(key)]))[0]);
+export const findByKey = async (key) => subscriber((await query(`SELECT ${COLUMNS} FROM ${TABLE} WHERE api_key = $1
+  OR id = (SELECT subscriber_id FROM titan.titan_sessions WHERE token_hash = $1 AND expires_at > ${NOW})`, [hashKey(key)]))[0]);
+export const findById = async (id) => subscriber((await query(`SELECT ${COLUMNS} FROM ${TABLE} WHERE id = $1`, [id]))[0]);
 
 export function assertActive(sub) {
   if (!sub.is_active) throw paymentRequired('Subscription is not active');
@@ -132,10 +160,11 @@ export const describe = (sub) => ({
   email: sub.email, plan: sub.plan, planName: PLANS[sub.plan].name, price: PLANS[sub.plan].price,
   quota_bytes: sub.quota_bytes, used_bytes: sub.used_bytes, remaining_bytes: Math.max(0, sub.quota_bytes - sub.used_bytes),
   max_file_bytes: sub.max_file_bytes, expires_at: sub.expires_at,
+  ...usageOf(sub), gdna_linked: sub.gdna_id != null,
   status: !sub.is_active ? 'inactive' : sub.expired ? 'expired' : 'active',
 });
 
-async function insert(email, key, q = query) {
+export async function insert(email, key, q = query) {
   const { quota, maxFile } = PLANS.starter;
   return subscriber((await q(`INSERT INTO ${TABLE} (email, api_key, quota_bytes, max_file_bytes)
     VALUES ($1, $2, $3, $4) RETURNING ${COLUMNS}`, [email, hashKey(key), quota, maxFile]))[0]);
@@ -156,7 +185,7 @@ const DAYS = 30;
 /** Admin, after a payment: set the plan and give 30 more days. */
 export async function activate({ email: value, plan, newKey: replace, active = true }, q = query) {
   const email = cleanEmail(value);
-  if (!Object.hasOwn(PLANS, plan)) throw new SaasError(400, 'plan must be starter, pro or business');
+  if (!Object.hasOwn(PLANS, plan)) throw new SaasError(400, `plan must be one of: ${Object.keys(PLANS).join(', ')}`);
   let key;
   const exists = (await q(`SELECT id FROM ${TABLE} WHERE email = $1`, [email]))[0];
   if (!exists) await insert(email, (key = newKey()), q);

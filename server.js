@@ -13,8 +13,9 @@ import { spawn } from 'child_process';
 import unzipper from 'unzipper';
 import { CORS_ORIGINS, PERMIT_TYPES, rateLimit, requireApiKey, requireUploader, claimUpload, adminRoutes, hasSession } from './auth.js';
 import { paymentRoutes } from './payments.js';
+import { gdnaRoutes } from './gdna.js';
 import { fileRoutes, recordFiles, subscriberOf } from './files.js';
-import { PLANS, UPGRADE_URL, SaasError, paymentRequired, assertCanUpload, charge, refund, registerFree, activate, describe } from './saas.js';
+import { PLANS, UPGRADE_URL, SaasError, paymentRequired, assertCanUpload, charge, refund, registerFree, activate, describe, findById, usageOf } from './saas.js';
 import { S3Client, PutObjectCommand, CreateMultipartUploadCommand, UploadPartCommand, CompleteMultipartUploadCommand, AbortMultipartUploadCommand, DeleteObjectCommand } from '@aws-sdk/client-s3';
 
 const app = express();
@@ -33,7 +34,7 @@ app.use((req, res, next) => {
   if (req.method === 'OPTIONS') return res.sendStatus(200);
   next();
 });
-app.use(['/api/upload', '/api/qaisypro', '/api/saas'], rateLimit);
+app.use(['/api/upload', '/api/qaisypro', '/api/saas', '/sso'], rateLimit);
 
 const Bucket = process.env.R2_BUCKET;
 const MB = 1024 * 1024;
@@ -592,7 +593,9 @@ app.post('/api/qaisypro', requireApiKey, receiveFile, async (req, res) => {
     if (name.toLowerCase().endsWith('.zip')) uploaded = await publishZip(file.path, stamp, req.subscriber);
     else await uploadFile(stamp, name, file.path, req.subscriber);
     const urls = uploaded.map((n) => linkFor(stamp, n));
-    res.json({ success: true, system: 'Qaisypro', mode: 'TITAN', team: 'CROSS-TEAM-ONE', uploaded, urls });
+    // lets an API client warn its owner before the space runs out
+    const usage = req.subscriber ? { usage: usageOf(await findById(req.subscriber.id)) } : {};
+    res.json({ success: true, system: 'Qaisypro', mode: 'TITAN', team: 'CROSS-TEAM-ONE', uploaded, urls, ...usage });
   } catch (e) {
     sendError(res, e);
   } finally {
@@ -630,6 +633,7 @@ app.post('/api/admin/subscribers', (req, res, next) => (hasSession(req) ? next()
   api(async (req, res) => res.json({ success: true, ...await activate(req.body || {}) })));
 
 paymentRoutes(app, { api, takeSignup });
+gdnaRoutes(app, { api, takeSignup });
 fileRoutes(app, { api, s3, Bucket, cdnUrl: CDN_URL });
 
 for (const page of ['pricing', 'account', 'admin-subscribers']) {
