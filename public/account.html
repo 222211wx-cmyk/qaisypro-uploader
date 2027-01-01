@@ -49,6 +49,12 @@
       <option value="720p">720p</option>
       <option value="1080p">1080p</option>
     </select>
+    <label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="highlights" style="width:auto"> ✨ Auto-Highlights</label>
+    <p class="muted">يكتشف صيحات الأهداف واللحظات الحاسمة تلقائيا من الصوت ويقصها في ثوان</p>
+    <select id="hlAspect" aria-label="مقاس المقاطع" hidden>
+      <option value="original">المقاس الأصلي</option>
+      <option value="9:16">9:16 للهاتف</option>
+    </select>
     <p class="msg" id="upMsg" role="alert"></p>
     <div id="jobs"></div>
   </section>
@@ -144,6 +150,13 @@ async function loadFiles() {
     node(info, 'bdi', size(f.size_bytes)).dir = 'ltr'; info.append(' · '); node(info, 'bdi', f.created_at.slice(0, 10));
     const row = node(item, 'div'); row.className = 'row';
     const copyLink = button(row, 'نسخ الرابط', () => copy(copyLink, f.url));
+    const clip = /-highlight-(\d)\.mp4$/.exec(f.url);
+    if (clip) {
+      const video = node(item, 'video'); video.src = f.url; video.controls = true; video.preload = 'metadata'; video.playsInline = true;
+      video.style.cssText = 'width:100%;max-height:260px;background:#000';
+      item.insertBefore(video, row);
+      const share = button(row, 'مشاركة', () => (navigator.share ? navigator.share({ title: `Highlight ${clip[1]}`, url: f.url }).catch(() => {}) : copy(share, f.url)), true);
+    }
     const drop = button(row, '🗑️ حذف من R2', async () => {
       if (!confirm('حذف هذا الملف نهائياً؟ لن يعمل رابطه بعدها.')) return;
       drop.disabled = true; $('fileMsg').textContent = '';
@@ -206,7 +219,8 @@ async function add(f) {
   if (f.size > me.remaining_bytes) await warn(true);
   if (f.size > me.remaining_bytes) throw new Error(`${f.name}: المساحة المتبقية لا تكفي`);
   if (!paid && /\.zip$/i.test(f.name)) throw new Error('فك ضغط ZIP للباقات المدفوعة فقط');
-  const j = await QU.create(f, labels, $('quality').value, null, me.email);
+  const edits = $('highlights').checked && /\.(mp4|mov|webm|m4v)$/i.test(f.name) ? { highlights: true, aspect: $('hlAspect').value } : null;
+  const j = await QU.create(f, labels, $('quality').value, edits, me.email);
   jobs.set(j.id, j); renderJobs();
   QU.run(j.id);
 }
@@ -216,6 +230,7 @@ async function addAll(list) {
     try { await add(f); } catch (e) { $('upMsg').textContent = e.unreadable ? `${f.name}: تعذرت قراءة الملف من الهاتف. احفظه في الهاتف ثم اختره من جديد` : e.message === 'File type not allowed' ? `${f.name}: نوع الملف غير مسموح` : e.message; }
   }
 }
+$('highlights').onchange = () => { $('hlAspect').hidden = !$('highlights').checked; };
 $('fileInput').onclick = () => { $('fileInput').value = ''; };
 $('fileInput').onchange = () => addAll([...$('fileInput').files]);
 for (const type of ['dragenter', 'dragover']) $('drop').addEventListener(type, (e) => { e.preventDefault(); $('drop').classList.add('over'); });

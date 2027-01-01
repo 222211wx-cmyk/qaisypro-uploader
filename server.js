@@ -16,6 +16,7 @@ import { CORS_ORIGINS, PERMIT_TYPES, rateLimit, requireApiKey, requireUploader, 
 import { paymentRoutes } from './payments.js';
 import { gdnaRoutes } from './gdna.js';
 import { fileRoutes, recordFiles, subscriberOf } from './files.js';
+import { loudness, findPeaks, windowAround } from './highlights.js';
 import { PLANS, UPGRADE_URL, SaasError, paymentRequired, assertCanUpload, charge, refund, registerFree, activate, describe, findById, usageOf } from './saas.js';
 import { S3Client, PutObjectCommand, CreateMultipartUploadCommand, UploadPartCommand, CompleteMultipartUploadCommand, AbortMultipartUploadCommand, DeleteObjectCommand } from '@aws-sdk/client-s3';
 
@@ -143,11 +144,12 @@ function cleanEdits(e) {
     filter: Object.hasOwn(FILTERS, e.filter) ? e.filter : null,
     crop: Object.hasOwn(CROPS, e.aspect) ? CROPS[e.aspect] : null,
     mute: e.mute === true,
+    highlights: e.highlights === true,
     text: asset(e.text) ? { id: e.text.id, anim: TEXT_ANIMATIONS.includes(e.text.anim) ? e.text.anim : 'none' } : null,
     music: asset(e.music) && Object.hasOwn(MUSIC_FORMATS, e.music.ext) ? { id: e.music.id, ext: e.music.ext, loop: e.music.loop === true } : null,
   };
   if (out.end && out.end <= out.start) out.end = 0;
-  return out.start || out.end || out.speed !== 1 || out.filter || out.crop || out.mute || out.text || out.music ? out : null;
+  return out.start || out.end || out.speed !== 1 || out.filter || out.crop || out.mute || out.text || out.music || out.highlights ? out : null;
 }
 
 // size as displayed (phones store portrait video rotated), length and whether there is sound
@@ -220,8 +222,17 @@ async function ffmpegArgs(input, output, side, edits, cwd) {
     '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '23', '-pix_fmt', 'yuv420p', '-threads', '2', '-movflags', '+faststart', output];
 }
 
+// Everything heavy that ffmpeg does waits here for its turn.
+function queued(priority, run) {
+  return new Promise((resolve, reject) => {
+    const behind = transcodeQueue.findIndex((q) => q.priority < priority);
+    transcodeQueue.splice(behind < 0 ? transcodeQueue.length : behind, 0, { run, resolve, reject, priority });
+    nextTranscode();
+  });
+}
+
 function transcode(input, output, side, edits, priority, precheck, cwd) {
-  const run = async () => {
+  return queued(priority, async () => {
     precheck();
     const args = await ffmpegArgs(input, output, side, edits, cwd);
     await new Promise((resolve, reject) => {
@@ -231,11 +242,6 @@ function transcode(input, output, side, edits, priority, precheck, cwd) {
       ff.on('error', reject);
       ff.on('close', (code) => (code === 0 ? resolve() : reject(new Error(`ffmpeg ${code}: ${err}`))));
     });
-  };
-  return new Promise((resolve, reject) => {
-    const behind = transcodeQueue.findIndex((q) => q.priority < priority);
-    transcodeQueue.splice(behind < 0 ? transcodeQueue.length : behind, 0, { run, resolve, reject, priority });
-    nextTranscode();
   });
 }
 
@@ -285,6 +291,45 @@ async function uploadFile(stamp, name, source, subscriber) {
     throw e;
   }
   if (!subscriber) recordInternal([entry]);
+}
+
+// Auto-Highlights: up to three clips around the loudest jumps in the sound. One clip at a
+// time is cut, sent to R2 and removed, so only one is ever on the disk.
+async function publishHighlights({ input, output, side, edits, priority, precheck, cwd, stamp, name, subscriber }) {
+  const { from, to, peaks } = await queued(priority, async () => {
+    precheck();
+    const info = await probe(input, cwd);
+    if (!info.audio) throw new UserError(422, 'This video has no sound to analyse');
+    // a trim set by the user also limits where highlights are looked for
+    const from = edits.start, to = Math.min(edits.end || info.duration, info.duration);
+    const levels = await loudness(input, [...(from ? ['-ss', String(from)] : []), '-t', String(Math.max(0, to - from))], cwd);
+    return { from, to, peaks: findPeaks(levels).map((t) => from + t) };
+  });
+  if (!peaks.length) throw new UserError(422, 'No sudden crowd or whistle peaks were found in this video');
+  const base = name.slice(0, name.length - path.extname(name).length);
+  const published = [], names = [];
+  let charged = 0;
+  try {
+    for (const [i, peak] of peaks.entries()) {
+      await transcode(input, output, side, { ...edits, ...windowAround(peak, from, to) }, priority, precheck, cwd);
+      const clip = `${base}-highlight-${i + 1}.mp4`;
+      const source = fromFile(output);
+      const entry = fileEntry(stamp, clip, source.size);
+      if (subscriber) { await charge(subscriber.id, source.size); charged += source.size; }
+      await titanUpload(entry.key, source.open(), subscriber);
+      fs.rmSync(output, { force: true });
+      published.push(entry);
+      names.push(clip);
+    }
+    if (subscriber) await recordFiles(subscriber.id, published);
+  } catch (e) {
+    // all or nothing
+    await Promise.all(published.map((p) => dropObject(p.key)));
+    if (subscriber && charged) await refund(subscriber.id, charged);
+    throw e;
+  }
+  if (!subscriber) recordInternal(published);
+  return names;
 }
 
 async function titanUpload(Key, stream, subscriber) {
@@ -574,7 +619,14 @@ async function publish(dir, subscriber, { teamLink = 'hassania', fileName = 'cli
         if (edits.text) assertPng(edits.text.path);
       }
       if (subscriber && !PLANS[subscriber.plan].paidFeatures && (side || edits)) side = Math.min(side || 720, 720);
-      if ((side || edits) && typeOf(name).startsWith('video/')) {
+      if (edits?.highlights) {
+        if (!typeOf(name).startsWith('video/')) throw new UserError(415, 'Auto-Highlights needs a video');
+        uploaded.push(...await publishHighlights({
+          input: `concat:${chunks.join('|')}`, output: `${finalPath}.mp4`, side: side || 4320, edits,
+          priority: subscriber ? PLANS[subscriber.plan].priority : 1,
+          precheck: () => assertRoom(dir, original.size, original.size, true), cwd: dir, stamp, name, subscriber,
+        }));
+      } else if ((side || edits) && typeOf(name).startsWith('video/')) {
         try {
           // GDNA and Zenith are never queued behind outside users
           // checked when its turn comes: the chunks and the assembled copy are on the disk by now
@@ -590,8 +642,10 @@ async function publish(dir, subscriber, { teamLink = 'hassania', fileName = 'cli
           qualityFailed = true;
         }
       }
-      await uploadFile(stamp, name, source, subscriber);
-      uploaded.push(name);
+      if (!edits?.highlights) {
+        await uploadFile(stamp, name, source, subscriber);
+        uploaded.push(name);
+      }
     }
     const urls = uploaded.map((n) => linkFor(stamp, n));
     const result = { success: true, system: 'Qaisypro', mode: 'TITAN', team: 'CROSS-TEAM-ONE', via: pickBestNode(signalMap), uploaded, urls, teamLink, icon, keepOpen: true, qualityFailed };

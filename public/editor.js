@@ -3,23 +3,23 @@
 // Uses the helpers from index.html ($, el, t, say, current, currentUrls, kindOf) at run time.
 (() => {
   // order of the values in every row below
-  const KEYS = 'trim ratio text audio filters start end length original textPh top middle bottom aNone aFade aSlide aScroll mute music voice voiceStop remove none reset preparing needVideo origSound'.split(' ');
+  const KEYS = 'trim ratio text audio filters start end length original textPh top middle bottom aNone aFade aSlide aScroll mute music voice voiceStop remove none reset preparing needVideo origSound hlHint hlOn'.split(' ');
   const TEXTS = {
-    en: 'Trim|Format|Text|Speed & audio|Filters|Start|End|Length|Original|Goal title, score, caption…|Top|Middle|Bottom|Still|Fade|Slide|Scroll|Mute original sound|Music file|Voiceover|Stop recording|Remove|None|Reset edits|Preparing text and audio…|Choose a video first|Original sound is kept',
-    darija: 'القص|المقاس|النص|السرعة والصوت|الفلاتر|البداية|النهاية|المدة|الأصلي|عنوان الهدف، النتيجة، شرح…|الفوق|الوسط|التحت|ثابت|كيبان|كيدخل|كيدوز|كتم الصوت الأصلي|ملف موسيقى|تعليق صوتي|وقف التسجيل|حيد|بلا|مسح التعديلات|كنوجدو النص والصوت…|اختار فيديو هو الأول|الصوت الأصلي باقي',
-    ar: 'القص|المقاس|النص|السرعة والصوت|الفلاتر|البداية|النهاية|المدة|الأصلي|عنوان الهدف، النتيجة، شرح…|أعلى|وسط|أسفل|ثابت|ظهور تدريجي|انزلاق|متحرك|كتم الصوت الأصلي|ملف موسيقى|تعليق صوتي|إيقاف التسجيل|إزالة|بدون|إلغاء التعديلات|جار تجهيز النص والصوت…|اختر فيديو أولا|الصوت الأصلي محفوظ',
-    fr: "Couper|Format|Texte|Vitesse & son|Filtres|Début|Fin|Durée|Original|Titre du but, score, légende…|Haut|Milieu|Bas|Fixe|Fondu|Glissé|Défilant|Couper le son d'origine|Fichier musique|Voix off|Arrêter|Retirer|Aucun|Réinitialiser|Préparation du texte et du son…|Choisissez d'abord une vidéo|Le son d'origine est gardé",
-    es: 'Recortar|Formato|Texto|Velocidad y audio|Filtros|Inicio|Fin|Duración|Original|Título del gol, marcador…|Arriba|Centro|Abajo|Fijo|Aparecer|Deslizar|Desplazar|Silenciar audio original|Archivo de música|Voz en off|Detener|Quitar|Ninguno|Restablecer|Preparando texto y audio…|Primero elige un video|Se conserva el audio original',
-    pt: 'Cortar|Formato|Texto|Velocidade e áudio|Filtros|Início|Fim|Duração|Original|Título do golo, placar…|Topo|Meio|Base|Fixo|Aparecer|Deslizar|Rolar|Silenciar áudio original|Ficheiro de música|Narração|Parar|Remover|Nenhum|Repor|A preparar texto e áudio…|Escolha um vídeo primeiro|O áudio original é mantido',
-    de: 'Schneiden|Format|Text|Tempo & Ton|Filter|Anfang|Ende|Länge|Original|Torüberschrift, Ergebnis…|Oben|Mitte|Unten|Fest|Einblenden|Gleiten|Laufschrift|Originalton stumm|Musikdatei|Sprachaufnahme|Stopp|Entfernen|Keiner|Zurücksetzen|Text und Ton werden vorbereitet…|Zuerst ein Video wählen|Originalton bleibt',
-    it: 'Taglia|Formato|Testo|Velocità e audio|Filtri|Inizio|Fine|Durata|Originale|Titolo del gol, risultato…|Alto|Centro|Basso|Fisso|Dissolvenza|Scivola|Scorre|Disattiva audio originale|File musicale|Voce narrante|Ferma|Rimuovi|Nessuno|Ripristina|Preparazione di testo e audio…|Scegli prima un video|Audio originale mantenuto',
-    tr: 'Kırp|Boyut|Metin|Hız ve ses|Filtreler|Başlangıç|Bitiş|Süre|Orijinal|Gol başlığı, skor…|Üst|Orta|Alt|Sabit|Belirme|Kayma|Akan|Orijinal sesi kapat|Müzik dosyası|Seslendirme|Kaydı durdur|Kaldır|Yok|Sıfırla|Metin ve ses hazırlanıyor…|Önce bir video seçin|Orijinal ses korunur',
-    hi: 'ट्रिम|फ़ॉर्मेट|टेक्स्ट|गति और ऑडियो|फ़िल्टर|शुरू|अंत|अवधि|मूल|गोल का शीर्षक, स्कोर…|ऊपर|बीच|नीचे|स्थिर|फ़ेड|स्लाइड|स्क्रॉल|मूल आवाज़ बंद करें|संगीत फ़ाइल|वॉइसओवर|रिकॉर्डिंग रोकें|हटाएँ|कोई नहीं|रीसेट|टेक्स्ट और ऑडियो तैयार हो रहा है…|पहले वीडियो चुनें|मूल आवाज़ रहेगी',
-    zh: '剪切|画幅|文字|速度和声音|滤镜|开始|结束|时长|原始|进球标题、比分…|上|中|下|静止|淡入|滑入|滚动|静音原声|音乐文件|配音|停止录音|移除|无|重置|正在准备文字和音频…|请先选择视频|保留原声',
-    ja: 'トリム|比率|テキスト|速度と音声|フィルター|開始|終了|長さ|オリジナル|ゴールの見出し、スコア…|上|中央|下|固定|フェード|スライド|スクロール|元の音声をミュート|音楽ファイル|ナレーション|録音停止|削除|なし|リセット|テキストと音声を準備中…|先に動画を選んでください|元の音声は残ります',
-    ko: '자르기|비율|텍스트|속도와 소리|필터|시작|끝|길이|원본|골 제목, 점수…|위|가운데|아래|고정|페이드|슬라이드|스크롤|원본 소리 끄기|음악 파일|내레이션|녹음 중지|삭제|없음|초기화|텍스트와 오디오 준비 중…|먼저 동영상을 선택하세요|원본 소리 유지',
-    ru: 'Обрезка|Формат|Текст|Скорость и звук|Фильтры|Начало|Конец|Длина|Оригинал|Заголовок гола, счёт…|Сверху|Центр|Снизу|Статично|Появление|Выезд|Бегущая|Выключить исходный звук|Файл музыки|Озвучка|Остановить|Убрать|Нет|Сбросить|Готовим текст и звук…|Сначала выберите видео|Исходный звук сохраняется',
-    id: 'Potong|Format|Teks|Kecepatan & audio|Filter|Awal|Akhir|Durasi|Asli|Judul gol, skor…|Atas|Tengah|Bawah|Diam|Muncul|Geser|Berjalan|Bisukan suara asli|File musik|Sulih suara|Stop rekaman|Hapus|Tidak ada|Atur ulang|Menyiapkan teks dan audio…|Pilih video dulu|Suara asli dipertahankan',
+    en: 'Trim|Format|Text|Speed & audio|Filters|Start|End|Length|Original|Goal title, score, caption…|Top|Middle|Bottom|Still|Fade|Slide|Scroll|Mute original sound|Music file|Voiceover|Stop recording|Remove|None|Reset edits|Preparing text and audio…|Choose a video first|Original sound is kept|Finds goal roars and decisive moments from the sound and cuts them in seconds|Extract highlights',
+    darija: 'القص|المقاس|النص|السرعة والصوت|الفلاتر|البداية|النهاية|المدة|الأصلي|عنوان الهدف، النتيجة، شرح…|الفوق|الوسط|التحت|ثابت|كيبان|كيدخل|كيدوز|كتم الصوت الأصلي|ملف موسيقى|تعليق صوتي|وقف التسجيل|حيد|بلا|مسح التعديلات|كنوجدو النص والصوت…|اختار فيديو هو الأول|الصوت الأصلي باقي|كيلقا صياح الأهداف واللحظات الحاسمة بوحدو من الصوت وكيقصهم فثواني|استخرج اللحظات',
+    ar: 'القص|المقاس|النص|السرعة والصوت|الفلاتر|البداية|النهاية|المدة|الأصلي|عنوان الهدف، النتيجة، شرح…|أعلى|وسط|أسفل|ثابت|ظهور تدريجي|انزلاق|متحرك|كتم الصوت الأصلي|ملف موسيقى|تعليق صوتي|إيقاف التسجيل|إزالة|بدون|إلغاء التعديلات|جار تجهيز النص والصوت…|اختر فيديو أولا|الصوت الأصلي محفوظ|يكتشف صيحات الأهداف واللحظات الحاسمة تلقائيا من الصوت ويقصها في ثوان|استخراج اللحظات الحاسمة',
+    fr: "Couper|Format|Texte|Vitesse & son|Filtres|Début|Fin|Durée|Original|Titre du but, score, légende…|Haut|Milieu|Bas|Fixe|Fondu|Glissé|Défilant|Couper le son d'origine|Fichier musique|Voix off|Arrêter|Retirer|Aucun|Réinitialiser|Préparation du texte et du son…|Choisissez d'abord une vidéo|Le son d'origine est gardé|Repère les cris de but et les moments décisifs au son et les découpe en quelques secondes|Extraire les temps forts",
+    es: 'Recortar|Formato|Texto|Velocidad y audio|Filtros|Inicio|Fin|Duración|Original|Título del gol, marcador…|Arriba|Centro|Abajo|Fijo|Aparecer|Deslizar|Desplazar|Silenciar audio original|Archivo de música|Voz en off|Detener|Quitar|Ninguno|Restablecer|Preparando texto y audio…|Primero elige un video|Se conserva el audio original|Detecta por el sonido los gritos de gol y los momentos decisivos y los corta en segundos|Extraer momentos clave',
+    pt: 'Cortar|Formato|Texto|Velocidade e áudio|Filtros|Início|Fim|Duração|Original|Título do golo, placar…|Topo|Meio|Base|Fixo|Aparecer|Deslizar|Rolar|Silenciar áudio original|Ficheiro de música|Narração|Parar|Remover|Nenhum|Repor|A preparar texto e áudio…|Escolha um vídeo primeiro|O áudio original é mantido|Deteta pelo som os gritos de golo e os momentos decisivos e corta-os em segundos|Extrair melhores momentos',
+    de: 'Schneiden|Format|Text|Tempo & Ton|Filter|Anfang|Ende|Länge|Original|Torüberschrift, Ergebnis…|Oben|Mitte|Unten|Fest|Einblenden|Gleiten|Laufschrift|Originalton stumm|Musikdatei|Sprachaufnahme|Stopp|Entfernen|Keiner|Zurücksetzen|Text und Ton werden vorbereitet…|Zuerst ein Video wählen|Originalton bleibt|Erkennt Torjubel und entscheidende Momente am Ton und schneidet sie in Sekunden|Höhepunkte ausschneiden',
+    it: 'Taglia|Formato|Testo|Velocità e audio|Filtri|Inizio|Fine|Durata|Originale|Titolo del gol, risultato…|Alto|Centro|Basso|Fisso|Dissolvenza|Scivola|Scorre|Disattiva audio originale|File musicale|Voce narrante|Ferma|Rimuovi|Nessuno|Ripristina|Preparazione di testo e audio…|Scegli prima un video|Audio originale mantenuto|Riconosce dall\'audio le urla dei gol e i momenti decisivi e li taglia in pochi secondi|Estrai i momenti salienti',
+    tr: 'Kırp|Boyut|Metin|Hız ve ses|Filtreler|Başlangıç|Bitiş|Süre|Orijinal|Gol başlığı, skor…|Üst|Orta|Alt|Sabit|Belirme|Kayma|Akan|Orijinal sesi kapat|Müzik dosyası|Seslendirme|Kaydı durdur|Kaldır|Yok|Sıfırla|Metin ve ses hazırlanıyor…|Önce bir video seçin|Orijinal ses korunur|Gol coşkusunu ve kritik anları sesten bulur ve saniyeler içinde keser|Öne çıkan anları çıkar',
+    hi: 'ट्रिम|फ़ॉर्मेट|टेक्स्ट|गति और ऑडियो|फ़िल्टर|शुरू|अंत|अवधि|मूल|गोल का शीर्षक, स्कोर…|ऊपर|बीच|नीचे|स्थिर|फ़ेड|स्लाइड|स्क्रॉल|मूल आवाज़ बंद करें|संगीत फ़ाइल|वॉइसओवर|रिकॉर्डिंग रोकें|हटाएँ|कोई नहीं|रीसेट|टेक्स्ट और ऑडियो तैयार हो रहा है…|पहले वीडियो चुनें|मूल आवाज़ रहेगी|आवाज़ से गोल की गूँज और निर्णायक पल पहचानकर कुछ सेकंड में काटता है|हाइलाइट निकालें',
+    zh: '剪切|画幅|文字|速度和声音|滤镜|开始|结束|时长|原始|进球标题、比分…|上|中|下|静止|淡入|滑入|滚动|静音原声|音乐文件|配音|停止录音|移除|无|重置|正在准备文字和音频…|请先选择视频|保留原声|根据声音自动识别进球欢呼和关键时刻，数秒内剪辑完成|提取精彩片段',
+    ja: 'トリム|比率|テキスト|速度と音声|フィルター|開始|終了|長さ|オリジナル|ゴールの見出し、スコア…|上|中央|下|固定|フェード|スライド|スクロール|元の音声をミュート|音楽ファイル|ナレーション|録音停止|削除|なし|リセット|テキストと音声を準備中…|先に動画を選んでください|元の音声は残ります|音声からゴールの歓声や決定的な場面を見つけ、数秒で切り出します|ハイライトを抽出',
+    ko: '자르기|비율|텍스트|속도와 소리|필터|시작|끝|길이|원본|골 제목, 점수…|위|가운데|아래|고정|페이드|슬라이드|스크롤|원본 소리 끄기|음악 파일|내레이션|녹음 중지|삭제|없음|초기화|텍스트와 오디오 준비 중…|먼저 동영상을 선택하세요|원본 소리 유지|소리로 골 함성과 결정적 순간을 찾아 몇 초 만에 잘라냅니다|하이라이트 추출',
+    ru: 'Обрезка|Формат|Текст|Скорость и звук|Фильтры|Начало|Конец|Длина|Оригинал|Заголовок гола, счёт…|Сверху|Центр|Снизу|Статично|Появление|Выезд|Бегущая|Выключить исходный звук|Файл музыки|Озвучка|Остановить|Убрать|Нет|Сбросить|Готовим текст и звук…|Сначала выберите видео|Исходный звук сохраняется|Находит по звуку крики после голов и решающие моменты и вырезает их за секунды|Вырезать лучшие моменты',
+    id: 'Potong|Format|Teks|Kecepatan & audio|Filter|Awal|Akhir|Durasi|Asli|Judul gol, skor…|Atas|Tengah|Bawah|Diam|Muncul|Geser|Berjalan|Bisukan suara asli|File musik|Sulih suara|Stop rekaman|Hapus|Tidak ada|Atur ulang|Menyiapkan teks dan audio…|Pilih video dulu|Suara asli dipertahankan|Mengenali sorakan gol dan momen penting dari suara lalu memotongnya dalam hitungan detik|Ambil cuplikan terbaik',
   };
   for (const [lang, row] of Object.entries(TEXTS)) row.split('|').forEach((value, i) => { if (I18N[lang]) I18N[lang]['ed_' + KEYS[i]] = value; });
 
@@ -29,7 +29,7 @@
   const COLORS = ['#ffffff', '#fbbf24', '#ef4444', '#22c55e', '#38bdf8', '#000000'];
   const MUSIC_TYPES = ['mp3', 'm4a', 'wav', 'webm', 'ogg'];
   const MAX_MUSIC = 50 * 1024 * 1024;
-  const fresh = () => ({ start: 0, end: 0, aspect: 'original', filter: 'none', speed: 1, mute: false, text: '', color: '#ffffff', size: 'm', pos: 'bottom', anim: 'none', music: null, loop: true });
+  const fresh = () => ({ start: 0, end: 0, aspect: 'original', filter: 'none', speed: 1, highlights: false, mute: false, text: '', color: '#ffffff', size: 'm', pos: 'bottom', anim: 'none', music: null, loop: true });
 
   let state = fresh(), owner = null; // the file these edits belong to
   let video = null, frame = null, layer = null, track = null, trackUrl = '', zoomed = 100, painting = 0;
@@ -38,9 +38,9 @@
   /* ---------- panel ---------- */
   const label = (key) => `<span data-i18n="ed_${key}"></span>`;
   const chips = (name, values) => `<div class="ed-row" data-pick="${name}">${values.map(([v, html]) => `<button type="button" value="${v}">${html}</button>`).join('')}</div>`;
-  const TABS = [['trim', '✂️', 'trim'], ['ratio', '📐', 'ratio'], ['text', '🔤', 'text'], ['audio', '⚡', 'audio'], ['filters', '🎨', 'filters']];
+  const TABS = [['trim', '✂️', 'trim'], ['ratio', '📐', 'ratio'], ['text', '🔤', 'text'], ['audio', '⚡', 'audio'], ['filters', '🎨', 'filters'], ['highlights', '✨', '']];
   const panel = document.getElementById('editor');
-  panel.innerHTML = `<div class="ed-tabs" role="tablist">${TABS.map(([id, icon, key]) => `<button type="button" role="tab" data-tab="${id}">${icon}<small data-i18n="ed_${key}"></small></button>`).join('')}</div>
+  panel.innerHTML = `<div class="ed-tabs" role="tablist">${TABS.map(([id, icon, key]) => `<button type="button" role="tab" data-tab="${id}">${icon}<small${key ? ` data-i18n="ed_${key}"` : ''}>${key ? '' : 'Auto-Highlights'}</small></button>`).join('')}</div>
     <div class="ed-body" data-body="trim">
       <label class="ed-line">${label('start')}<input type="range" data-trim="start" min="0" step="0.1" dir="ltr"><output data-out="start"></output></label>
       <label class="ed-line">${label('end')}<input type="range" data-trim="end" min="0" step="0.1" dir="ltr"><output data-out="end"></output></label>
@@ -61,6 +61,11 @@
       <input type="file" data-field="music" accept="audio/*,.mp3,.m4a,.wav,.ogg" hidden>
     </div>
     <div class="ed-body" data-body="filters">${chips('filter', [['none', label('none')], ['vivid', 'Vibrant'], ['cinema', 'Cinema'], ['bw', 'B&amp;W'], ['contrast', 'Contrast']])}</div>
+    <div class="ed-body" data-body="highlights">
+      <div class="ed-row"><button type="button" data-do="highlights" aria-pressed="false">✨ ${label('hlOn')}</button></div>
+      <p class="ed-note">${label('hlHint')}</p>
+      ${chips('aspect', [['original', label('original')], ['9:16', '9:16<small>Reels / TikTok</small>']])}
+    </div>
     <button type="button" class="ed-reset" data-do="reset" hidden>↺ ${label('reset')}</button>`;
   const one = (selector) => panel.querySelector(selector);
   const all = (selector) => [...panel.querySelectorAll(selector)];
@@ -69,8 +74,8 @@
   const clock = (s) => `${Math.floor(s / 60)}:${(s % 60).toFixed(1).padStart(4, '0')}`;
   const trimmedEnd = () => (state.end && (!length() || state.end < length() - 0.05) ? state.end : 0);
   const changedAny = () => state.start > 0 || trimmedEnd() > 0 || state.aspect !== 'original' || state.filter !== 'none'
-    || state.speed !== 1 || state.mute || Boolean(state.text.trim()) || Boolean(state.music);
-  const signature = () => (changedAny() ? JSON.stringify([state.start, trimmedEnd(), state.aspect, state.filter, state.speed, state.mute,
+    || state.speed !== 1 || state.highlights || state.mute || Boolean(state.text.trim()) || Boolean(state.music);
+  const signature = () => (changedAny() ? JSON.stringify([state.start, trimmedEnd(), state.aspect, state.filter, state.speed, state.mute, state.highlights,
     state.text.trim() && [state.text.trim(), state.color, state.size, state.pos, state.anim],
     state.music && [state.music.name, state.music.size, state.loop]]) : '');
 
@@ -92,6 +97,7 @@
     one('[data-out="start"]').textContent = clock(state.start);
     one('[data-out="end"]').textContent = clock(end);
     one('[data-out="length"]').textContent = clock(Math.max(0, end - state.start) / state.speed);
+    one('[data-do="highlights"]').setAttribute('aria-pressed', String(state.highlights));
     one('[data-field="mute"]').checked = state.mute;
     one('[data-field="text"]').value !== state.text && (one('[data-field="text"]').value = state.text);
     const chosen = one('[data-track]');
@@ -272,6 +278,7 @@
     const row = button.closest('[data-pick]');
     if (button.dataset.tab) tab(button.dataset.tab);
     else if (row) { state[row.dataset.pick] = row.dataset.pick === 'speed' ? Number(button.value) : button.value; changed(); }
+    else if (button.dataset.do === 'highlights') { state.highlights = !state.highlights; changed(); }
     else if (button.dataset.do === 'music') one('input[data-field="music"]').click();
     else if (button.dataset.do === 'voice') record();
     else if (button.dataset.do === 'remove') setMusic(null, true);
@@ -314,7 +321,7 @@
   /** What the server is asked to apply to this file, or null to publish it as it is. */
   async function edits(file) {
     if (owner !== file || !changedAny()) return null;
-    const out = { trimStart: state.start, trimEnd: trimmedEnd(), speed: state.speed, filter: state.filter, aspect: state.aspect, mute: state.mute };
+    const out = { trimStart: state.start, trimEnd: trimmedEnd(), speed: state.speed, filter: state.filter, aspect: state.aspect, mute: state.mute, highlights: state.highlights };
     if (state.text.trim()) {
       const canvas = el('canvas');
       drawText(canvas, ...frameSize(1920));
