@@ -8,6 +8,7 @@ import os from 'os';
 import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
+import { Readable } from 'stream';
 import { pipeline } from 'stream/promises';
 import { spawn } from 'child_process';
 import unzipper from 'unzipper';
@@ -28,7 +29,7 @@ app.use((req, res, next) => {
   const origin = req.get('origin');
   res.setHeader('Access-Control-Allow-Origin', CORS_ORIGINS.includes(origin) ? origin : CORS_ORIGINS[0]);
   // "*" would not cover Authorization, so the headers are listed
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-API-Key, X-Chunk-SHA256, X-Upload-Size, X-Titan-Internal');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-API-Key, X-Chunk-SHA256, X-Upload-Size, X-Upload-Process, X-Titan-Internal');
   res.setHeader('Access-Control-Allow-Methods', 'GET,POST,OPTIONS');
   res.setHeader('Vary', 'Origin');
   if (req.method === 'OPTIONS') return res.sendStatus(200);
@@ -150,9 +151,9 @@ function cleanEdits(e) {
 }
 
 // size as displayed (phones store portrait video rotated), length and whether there is sound
-function probe(input) {
+function probe(input, cwd) {
   return new Promise((resolve, reject) => {
-    const p = spawn('ffprobe', ['-v', 'error', '-protocol_whitelist', 'file,pipe', '-show_streams', '-show_format', '-of', 'json', input], { stdio: ['ignore', 'pipe', 'pipe'] });
+    const p = spawn('ffprobe', ['-v', 'error', '-protocol_whitelist', 'file,pipe,concat', '-show_streams', '-show_format', '-of', 'json', input], { cwd, stdio: ['ignore', 'pipe', 'pipe'] });
     let out = '';
     p.stdout.on('data', (d) => { out += d; });
     p.on('error', reject);
@@ -171,10 +172,10 @@ function probe(input) {
 
 const even = (n) => Math.max(2, Math.trunc(n / 2) * 2);
 
-async function ffmpegArgs(input, output, side, edits) {
+async function ffmpegArgs(input, output, side, edits, cwd) {
   const { start = 0, end = 0, speed = 1, filter, crop, mute, text, music } = edits || {};
   const cut = [...(start ? ['-ss', String(start)] : []), ...(end ? ['-t', String(end - start)] : [])];
-  const info = await probe(input);
+  const info = await probe(input, cwd);
   let { width, height } = info;
   if (crop) [width, height] = [even(Math.min(width, height * crop[0] / crop[1])), even(Math.min(height, width * crop[1] / crop[0]))];
   // the number is the short side; never upscales
@@ -212,19 +213,19 @@ async function ffmpegArgs(input, output, side, edits) {
     graph.push(`[0:a:0]${tempo}[a]`);
     sound = '[a]';
   }
-  return ['-v', 'error', '-nostdin', '-y', '-protocol_whitelist', 'file,pipe', ...inputs,
+  return ['-v', 'error', '-nostdin', '-y', '-protocol_whitelist', 'file,pipe,concat', ...inputs,
     '-filter_complex', graph.join(';'), '-map', picture, ...(sound ? ['-map', sound, '-c:a', 'aac', '-b:a', '128k'] : ['-an']),
     // padded or looped tracks have no end of their own, so the length is fixed here
     ...(length && (text || music) ? ['-t', length.toFixed(3)] : []),
     '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '23', '-pix_fmt', 'yuv420p', '-threads', '2', '-movflags', '+faststart', output];
 }
 
-function transcode(input, output, side, edits, priority, precheck) {
+function transcode(input, output, side, edits, priority, precheck, cwd) {
   const run = async () => {
     precheck();
-    const args = await ffmpegArgs(input, output, side, edits);
+    const args = await ffmpegArgs(input, output, side, edits, cwd);
     await new Promise((resolve, reject) => {
-      const ff = spawn('ffmpeg', args, { stdio: ['ignore', 'ignore', 'pipe'] });
+      const ff = spawn('ffmpeg', args, { cwd, stdio: ['ignore', 'ignore', 'pipe'] });
       let err = '';
       ff.stderr.on('data', (d) => { err = (err + d).slice(-2000); });
       ff.on('error', reject);
@@ -254,13 +255,30 @@ function assertPng(file) {
   if (!png || head.readUInt32BE(16) > 4096 || head.readUInt32BE(20) > 4096) throw new UserError(415, 'Invalid text image');
 }
 
+// Files are read straight from where they lie; uploaded chunks are never joined into a second copy.
+const fromFile = (file) => ({ size: fs.statSync(file).size, open: () => fs.createReadStream(file) });
+function fromParts(files) {
+  const parts = files.map((file) => ({ file, size: fs.statSync(file).size }));
+  const size = parts.reduce((sum, p) => sum + p.size, 0);
+  // `length` bytes from `offset`, across the parts
+  async function* read(offset, length) {
+    let at = 0;
+    for (const p of parts) {
+      const start = Math.max(0, offset - at), end = Math.min(p.size, offset + length - at);
+      if (start < end) yield* fs.createReadStream(p.file, { start, end: end - 1 });
+      at += p.size;
+    }
+  }
+  return { size, open: (offset = 0, length = size) => Readable.from(read(offset, length || size), { objectMode: false }) };
+}
+
 // a subscriber pays for what actually lands in R2
-async function uploadFile(stamp, name, file, subscriber) {
-  const bytes = fs.statSync(file).size;
+async function uploadFile(stamp, name, source, subscriber) {
+  const bytes = source.size;
   const entry = fileEntry(stamp, name, bytes);
   if (subscriber) await charge(subscriber.id, bytes);
   try {
-    await titanUpload(entry.key, fs.createReadStream(file), subscriber);
+    await titanUpload(entry.key, source.open(), subscriber);
     if (subscriber) await recordFiles(subscriber.id, [entry]);
   } catch (e) {
     if (subscriber) { await dropObject(entry.key); await refund(subscriber.id, bytes); }
@@ -297,8 +315,8 @@ async function titanUpload(Key, stream, subscriber) {
 
 // Every entry is checked before anything is uploaded; the byte count is then
 // enforced on the real data, because a ZIP can lie about its sizes.
-async function publishZip(file, stamp, subscriber) {
-  const zip = await unzipper.Open.file(file).catch(() => { throw new UserError(415, 'Invalid ZIP file'); });
+async function publishZip(source, stamp, subscriber) {
+  const zip = await unzipper.Open.custom({ size: async () => source.size, stream: source.open }).catch(() => { throw new UserError(415, 'Invalid ZIP file'); });
   const entries = [];
   let declared = 0;
   for (const e of zip.files) {
@@ -355,21 +373,27 @@ adminRoutes(app);
 // Resumable upload: 2 MB chunks kept on disk until the file is published.
 // Set CHUNKS_DIR (or attach a Railway volume) to keep half-finished uploads across deploys.
 const volume = process.env.RAILWAY_VOLUME_MOUNT_PATH;
-const chunksDir = process.env.CHUNKS_DIR || path.join(volume || os.tmpdir(), 'qaisypro-chunks');
+const chunksDir = path.resolve(process.env.CHUNKS_DIR || path.join(volume || os.tmpdir(), 'qaisypro-chunks'));
 const incomingDir = path.join(chunksDir, '_incoming');
 fs.mkdirSync(incomingDir, { recursive: true });
 const uploadChunk = multer({ dest: incomingDir, limits: { fileSize: UPLOAD_CHUNK + 1, files: 1, fields: 5 } });
-// Disk space guard: a file needs room for its chunks, the assembled copy and the transcoded one,
-// so 3 times its size must fit, and never less than MIN_FREE_BYTES. `held` is what this upload
-// already has on the disk, which counts as room it does not need again.
-const MIN_FREE_BYTES = 1536 * MB;
+// Disk space guard. A file published as it is only needs its own chunks on the disk; FFmpeg adds
+// the converted copy. `held` is what this upload already has there, which it does not need again.
+const DIRECT_SPACE = 1.3, PROCESS_SPACE = 2.2;
+const MAX_PROCESS_BYTES = 1.8 * 1024 * MB;
+const SIDES = { '1080p': 1080, '720p': 720, '480p': 480 };
+const processes = (name, quality, edits) => typeOf(name).startsWith('video/') && Boolean(SIDES[quality] || cleanEdits(edits));
 const diskBytes = () => { const d = fs.statfsSync(chunksDir); return { free: d.bavail * d.bsize, total: d.blocks * d.bsize }; };
-const noSpace = () => new UserError(507, 'Server temporary buffer is busy, please try a smaller file or retry shortly');
-function assertDiskSpace(size, held = 0) {
-  if (diskBytes().free + held < Math.max(3 * size, MIN_FREE_BYTES)) throw noSpace();
+// refuses a size that cannot be taken now; one that never can does not stay on the disk until the sweep
+function assertRoom(dir, size, held, processing) {
+  const factor = processing ? PROCESS_SPACE : DIRECT_SPACE;
+  const drop = () => fs.rmSync(dir, { recursive: true, force: true });
+  if (processing && size > MAX_PROCESS_BYTES) { drop(); throw new UserError(413, 'Video processing is limited to files up to 1.8 GB'); }
+  const { free, total } = diskBytes();
+  if (free + held >= factor * size) return;
+  if (factor * size > total) drop();
+  throw new UserError(507, 'Server temporary buffer is busy, please try a smaller file or retry shortly');
 }
-// a file this disk can never take must not sit on it until the sweep
-const dropIfNeverFits = (dir, size) => { if (3 * size > diskBytes().total) fs.rmSync(dir, { recursive: true, force: true }); };
 const jobs = new Map(); // uploadId -> running publish
 const failures = new Map(); // uploadId -> last publish error
 
@@ -431,7 +455,7 @@ app.post('/api/upload/chunk', requireUploader, uploadChunk.single('chunk'), (req
     if (req.permit && total > req.permit.max) return refuse(403, 'File larger than permitted');
     // the page announces the whole size, so a file that cannot fit is refused on its first chunk
     const size = Math.max(total, Number(req.get('x-upload-size')) || 0);
-    try { assertDiskSpace(size, total); } catch (e) { dropIfNeverFits(dir, size); throw e; }
+    assertRoom(dir, size, total, req.get('x-upload-process') === '1');
     if (req.subscriber) {
       assertCanUpload(req.subscriber, total);
       // unfinished uploads may not pile up past the plan either
@@ -469,17 +493,15 @@ async function publish(dir, subscriber, { teamLink = 'hassania', fileName = 'cli
   const finalPath = path.join(incomingDir, `${stamp}-${path.basename(dir)}`);
   const assets = []; // text picture and music, if any
   try {
-    await pipeline(async function* () {
-      for (const i of listChunks(dir)) yield* fs.createReadStream(path.join(dir, `${i}.part`));
-    }, fs.createWriteStream(finalPath));
+    const chunks = listChunks(dir).map((i) => `${i}.part`);
+    const original = fromParts(chunks.map((c) => path.join(dir, c)));
     const uploaded = [];
     let qualityFailed = false;
     if (name.toLowerCase().endsWith('.zip')) {
-      uploaded.push(...await publishZip(finalPath, stamp, subscriber));
+      uploaded.push(...await publishZip(original, stamp, subscriber));
     } else {
-      const bytes = fs.statSync(finalPath).size;
-      let source = finalPath;
-      let side = { '1080p': 1080, '720p': 720, '480p': 480 }[quality];
+      let source = original;
+      let side = SIDES[quality];
       const edits = cleanEdits(rawEdits);
       if (edits && typeOf(name).startsWith('video/')) {
         for (const [key, ext] of [['text', 'png'], ['music', edits.music?.ext]]) {
@@ -496,10 +518,10 @@ async function publish(dir, subscriber, { teamLink = 'hassania', fileName = 'cli
         try {
           // GDNA and Zenith are never queued behind outside users
           // checked when its turn comes: the chunks and the assembled copy are on the disk by now
-          await transcode(finalPath, `${finalPath}.mp4`, side || 4320, edits, subscriber ? PLANS[subscriber.plan].priority : 1,
-            () => assertDiskSpace(bytes, 2 * bytes));
-          source = `${finalPath}.mp4`;
-          fs.rmSync(finalPath, { force: true }); // not needed any more
+          // names relative to the upload's folder keep the command short with 1000 chunks
+          await transcode(`concat:${chunks.join('|')}`, `${finalPath}.mp4`, side || 4320, edits, subscriber ? PLANS[subscriber.plan].priority : 1,
+            () => assertRoom(dir, original.size, original.size, true), dir);
+          source = fromFile(`${finalPath}.mp4`);
           name = `${name.slice(0, name.length - path.extname(name).length)}-${side ? `${side}p` : 'edit'}.mp4`;
         } catch (e) {
           // never publish the unedited original: the user may have cut something out
@@ -522,7 +544,7 @@ async function publish(dir, subscriber, { teamLink = 'hassania', fileName = 'cli
     throw e;
   } finally {
     // freed at once, not left for the sweep
-    for (const file of [finalPath, `${finalPath}.mp4`, ...assets.map((a) => a.file)]) fs.rmSync(file, { force: true });
+    for (const file of [`${finalPath}.mp4`, ...assets.map((a) => a.file)]) fs.rmSync(file, { force: true });
   }
 }
 
@@ -561,7 +583,7 @@ app.post('/api/upload/finish', requireUploader, async (req, res) => {
       const complete = have.length === total && have.every((v, i) => v === i)
         && have.reduce((sum, i) => sum + chunkSize(dir, i), 0) === size;
       if (!complete) return res.status(409).json({ success: false, error: 'Missing chunks', uploaded: have });
-      try { assertDiskSpace(size, size); } catch (e) { dropIfNeverFits(dir, size); throw e; }
+      assertRoom(dir, size, size, processes(name, req.body.quality, req.body.edits));
       failures.delete(dir);
       const job = publish(dir, req.subscriber, req.body);
       jobs.set(dir, job);
@@ -609,8 +631,8 @@ app.post('/api/qaisypro', requireApiKey, receiveFile, async (req, res) => {
     if (req.subscriber) assertFeatures(req.subscriber, name);
     const stamp = Date.now();
     let uploaded = [name];
-    if (name.toLowerCase().endsWith('.zip')) uploaded = await publishZip(file.path, stamp, req.subscriber);
-    else await uploadFile(stamp, name, file.path, req.subscriber);
+    if (name.toLowerCase().endsWith('.zip')) uploaded = await publishZip(fromFile(file.path), stamp, req.subscriber);
+    else await uploadFile(stamp, name, fromFile(file.path), req.subscriber);
     const urls = uploaded.map((n) => linkFor(stamp, n));
     // lets an API client warn its owner before the space runs out
     const usage = req.subscriber ? { usage: usageOf(await findById(req.subscriber.id)) } : {};
