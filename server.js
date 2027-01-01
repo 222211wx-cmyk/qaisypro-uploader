@@ -292,20 +292,24 @@ async function titanUpload(Key, stream, subscriber) {
   const { UploadId } = await s3.send(new CreateMultipartUploadCommand({ Bucket, Key, ContentType: typeOf(Key), CacheControl }));
   try {
     const parts = [];
-    let buf = Buffer.alloc(0);
     const sendPart = async (Body) => {
       const PartNumber = parts.length + 1;
       const p = await s3.send(new UploadPartCommand({ Bucket, Key, UploadId, PartNumber, Body }));
       parts.push({ ETag: p.ETag, PartNumber });
     };
+    // collected and joined once per part: joining on every read copies the part over and over
+    let list = [], held = 0;
     for await (const c of stream) {
-      buf = Buffer.concat([buf, c]);
-      while (buf.length >= CHUNK) {
-        await sendPart(buf.subarray(0, CHUNK));
-        buf = buf.subarray(CHUNK);
-      }
+      list.push(c);
+      held += c.length;
+      if (held < CHUNK) continue;
+      const all = Buffer.concat(list);
+      let at = 0;
+      for (; all.length - at >= CHUNK; at += CHUNK) await sendPart(all.subarray(at, at + CHUNK));
+      list = [all.subarray(at)];
+      held = all.length - at;
     }
-    if (buf.length > 0 || parts.length === 0) await sendPart(buf);
+    if (held > 0 || parts.length === 0) await sendPart(Buffer.concat(list));
     await s3.send(new CompleteMultipartUploadCommand({ Bucket, Key, UploadId, MultipartUpload: { Parts: parts } }));
   } catch (e) {
     await s3.send(new AbortMultipartUploadCommand({ Bucket, Key, UploadId })).catch(() => {});
@@ -395,6 +399,49 @@ function assertRoom(dir, size, held, processing) {
   throw new UserError(507, 'Server temporary buffer is busy, please try a smaller file or retry shortly');
 }
 const jobs = new Map(); // uploadId -> running publish
+
+// Space is promised to an upload when it starts, so one that was accepted is not cut off
+// half way because others started after it. The promise lapses when the upload goes quiet
+// and is written next to the chunks, so that it outlives a restart.
+const RESERVE_IDLE = 15 * 60e3; // as long as one chunk request may take
+const reservations = new Map(); // upload dir -> { size, processing, seen }
+const heldBytes = (dir) => listChunks(dir).reduce((sum, i) => sum + chunkSize(dir, i), 0);
+const release = (dir) => { reservations.delete(dir); fs.rmSync(path.join(dir, 'reserve.json'), { force: true }); };
+function liveReservations() {
+  for (const [dir, r] of reservations) {
+    if (!jobs.has(dir) && (Date.now() - r.seen > RESERVE_IDLE || !fs.existsSync(dir))) reservations.delete(dir);
+  }
+  return reservations;
+}
+function keepReservation(dir, size, processing) {
+  const old = reservations.get(dir);
+  const next = { size: Math.max(size, old?.size || 0), processing: processing || Boolean(old?.processing), seen: Date.now() };
+  reservations.set(dir, next);
+  if (old?.size === next.size && old.processing === next.processing) return;
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, 'reserve.json'), JSON.stringify({ size: next.size, processing: next.processing }));
+}
+// `have` is what this upload already has on the disk, the arriving chunk included
+function reserve(dir, size, have, processing) {
+  const mine = liveReservations().get(dir);
+  if (!mine || size > mine.size || (processing && !mine.processing)) {
+    const factor = processing ? PROCESS_SPACE : DIRECT_SPACE;
+    if (processing && size > MAX_PROCESS_BYTES) assertRoom(dir, size, have, true); // refuses with its reason
+    let pending = 0, margin = (factor - 1) * size;
+    for (const [other, r] of reservations) {
+      if (other === dir) continue;
+      pending += Math.max(0, r.size - heldBytes(other));
+      // one conversion runs at a time, so the largest margin covers them all
+      margin = Math.max(margin, ((r.processing ? PROCESS_SPACE : DIRECT_SPACE) - 1) * r.size);
+    }
+    const { free, total } = diskBytes();
+    if (free < pending + size - have + margin) {
+      if (factor * size > total) fs.rmSync(dir, { recursive: true, force: true });
+      throw new UserError(507, 'Server temporary buffer is busy, please try a smaller file or retry shortly');
+    }
+  }
+  keepReservation(dir, size, processing);
+}
 const failures = new Map(); // uploadId -> last publish error
 
 // Each subscriber has a private folder, so an upload id cannot reach anyone else's chunks.
@@ -406,12 +453,23 @@ const pendingBytes = (subscriber, except) => {
   const root = subscriberDir(subscriber);
   if (!fs.existsSync(root)) return 0;
   return fs.readdirSync(root).map((n) => path.join(root, n)).filter((d) => d !== except)
-    .reduce((sum, d) => sum + listChunks(d).reduce((s, i) => s + chunkSize(d, i), 0), 0);
+    .reduce((sum, d) => sum + Math.max(heldBytes(d), liveReservations().get(d)?.size || 0), 0);
 };
 const listChunks = (dir) => (fs.existsSync(dir) ? fs.readdirSync(dir).filter((f) => /^\d+\.part$/.test(f)).map((f) => parseInt(f, 10)).sort((a, b) => a - b) : []);
 const chunkSize = (dir, i) => fs.statSync(path.join(dir, `${i}.part`)).size;
 const removeChunks = (dir) => { for (const i of listChunks(dir)) fs.rmSync(path.join(dir, `${i}.part`), { force: true }); };
 const readDone = (dir) => { try { return JSON.parse(fs.readFileSync(path.join(dir, 'done.json'), 'utf8')); } catch { return null; } };
+
+// promises made before a restart still hold
+function loadReservations(root) {
+  for (const n of fs.readdirSync(root)) {
+    const dir = path.join(root, n);
+    if (n.startsWith('_sub-')) loadReservations(dir);
+    if (n.startsWith('_')) continue;
+    try { reservations.set(dir, { ...JSON.parse(fs.readFileSync(path.join(dir, 'reserve.json'), 'utf8')), seen: Date.now() }); } catch {}
+  }
+}
+loadReservations(chunksDir);
 
 // Unfinished uploads are dropped after 3 idle hours, so they do not fill the volume; published results are kept 7 days.
 const HOUR = 3600e3;
@@ -454,14 +512,16 @@ app.post('/api/upload/chunk', requireUploader, uploadChunk.single('chunk'), (req
     if (total > MAX_UPLOAD_BYTES) return refuse(413, 'File too large');
     if (req.permit && total > req.permit.max) return refuse(403, 'File larger than permitted');
     // the page announces the whole size, so a file that cannot fit is refused on its first chunk
-    const size = Math.max(total, Number(req.get('x-upload-size')) || 0);
-    assertRoom(dir, size, total, req.get('x-upload-process') === '1');
+    const announced = Math.min(Number(req.get('x-upload-size')) || 0, MAX_UPLOAD_BYTES,
+      req.subscriber?.max_file_bytes ?? Infinity, req.permit?.max ?? Infinity);
+    const size = Math.max(total, announced);
     if (req.subscriber) {
       assertCanUpload(req.subscriber, total);
       // unfinished uploads may not pile up past the plan either
       const room = Math.min(req.subscriber.quota_bytes - req.subscriber.used_bytes, 2 * req.subscriber.max_file_bytes);
-      if (pendingBytes(req.subscriber, dir) + total > room) throw paymentRequired('Unfinished uploads already fill your plan');
+      if (pendingBytes(req.subscriber, dir) + size > room) throw paymentRequired('Unfinished uploads already fill your plan');
     }
+    reserve(dir, size, total, req.get('x-upload-process') === '1');
     fs.mkdirSync(dir, { recursive: true });
     fs.renameSync(req.file.path, path.join(dir, `${index}.part`));
     res.json({ success: true, chunk: index });
@@ -537,10 +597,11 @@ async function publish(dir, subscriber, { teamLink = 'hassania', fileName = 'cli
     const result = { success: true, system: 'Qaisypro', mode: 'TITAN', team: 'CROSS-TEAM-ONE', via: pickBestNode(signalMap), uploaded, urls, teamLink, icon, keepOpen: true, qualityFailed };
     fs.writeFileSync(path.join(dir, 'done.json'), JSON.stringify(result));
     removeChunks(dir);
+    release(dir);
     for (const a of assets) fs.rmSync(a.dir, { recursive: true, force: true });
     return result;
   } catch (e) {
-    if (e instanceof UserError && e.status !== 507) removeChunks(dir); // a rejected file does not stay on disk; a full disk is worth a retry
+    if (e instanceof UserError && e.status !== 507) { removeChunks(dir); release(dir); } // a rejected file does not stay on disk; a full disk is worth a retry
     throw e;
   } finally {
     // freed at once, not left for the sweep
@@ -583,7 +644,9 @@ app.post('/api/upload/finish', requireUploader, async (req, res) => {
       const complete = have.length === total && have.every((v, i) => v === i)
         && have.reduce((sum, i) => sum + chunkSize(dir, i), 0) === size;
       if (!complete) return res.status(409).json({ success: false, error: 'Missing chunks', uploaded: have });
-      assertRoom(dir, size, size, processes(name, req.body.quality, req.body.edits));
+      const processing = processes(name, req.body.quality, req.body.edits);
+      assertRoom(dir, size, size, processing);
+      keepReservation(dir, size, processing);
       failures.delete(dir);
       const job = publish(dir, req.subscriber, req.body);
       jobs.set(dir, job);
@@ -601,7 +664,7 @@ app.post('/api/upload/cancel', requireUploader, (req, res) => {
   const dir = req.subscriber && chunkDir(req.body?.uploadId, req.subscriber);
   if (!dir) return res.status(400).json({ success: false, error: 'Bad uploadId' });
   if (jobs.has(dir)) return res.status(409).json({ success: false, error: 'Already publishing' });
-  if (!readDone(dir)) fs.rmSync(dir, { recursive: true, force: true });
+  if (!readDone(dir)) { reservations.delete(dir); fs.rmSync(dir, { recursive: true, force: true }); }
   res.json({ success: true });
 });
 

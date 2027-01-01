@@ -14,7 +14,8 @@ const swReady = () => (navigator.serviceWorker ? Promise.race([navigator.service
 
 // second copy of the progress in localStorage, in case IndexedDB is cleared
 function backup(j) {
-  store.set(BACKUP + j.id, JSON.stringify({ uploadId: j.id, fileName: j.name, size: j.size, chunkIndex: j.done.length, total: j.total, chunk: j.chunk, modified: j.modified }));
+  store.set(BACKUP + j.id, JSON.stringify({ uploadId: j.id, fileName: j.name, size: j.size, chunkIndex: j.done.length, total: j.total, chunk: j.chunk, modified: j.modified,
+    type: j.type, quality: j.quality, edits: j.edits, sig: j.sig }));
 }
 const dropBackup = (id) => { try { localStorage.removeItem(BACKUP + id); } catch {} };
 
@@ -270,7 +271,9 @@ async function restore() {
   for (const key of Object.keys(localStorage).filter((k) => k.startsWith(BACKUP))) {
     const b = JSON.parse(store.get(key) || 'null');
     if (!b || saved.some((j) => j.id === b.uploadId)) continue;
-    saved.push({ id: b.uploadId, name: b.fileName, size: b.size, total: b.total, chunk: b.chunk, modified: b.modified, done: Array.from({ length: b.chunkIndex }, (_, i) => i), status: 'interrupted', bg: false, speed: 0, created: 0, labels: labels(), restored: true });
+    // an older copy without the settings could publish what the user had cut out: start that one again
+    if (!b.quality) { dropBackup(b.uploadId); continue; }
+    saved.push({ id: b.uploadId, name: b.fileName, size: b.size, total: b.total, chunk: b.chunk, modified: b.modified, type: b.type, quality: b.quality, edits: b.edits, sig: b.sig, done: Array.from({ length: b.chunkIndex }, (_, i) => i), status: 'interrupted', bg: false, speed: 0, created: 0, labels: labels(), restored: true });
   }
   const reg = await swReady();
   for (let j of saved) {
