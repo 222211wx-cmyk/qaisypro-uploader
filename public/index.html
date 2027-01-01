@@ -134,6 +134,7 @@
   .item{display:flex;align-items:center;gap:8px;width:100%;min-height:42px;padding:0 10px;border:0;border-radius:8px;background:none;text-align:start}
   .item:hover{background:var(--line)}
   .item.danger{color:#f87171}
+  a.item{color:inherit;text-decoration:none}
   .wide{display:block;width:100%;min-height:40px;border-radius:8px;border:0;background:var(--gold);color:#000;font-weight:bold}
   .q-row{display:grid;grid-template-columns:1fr 1fr;gap:6px}
   .q-row button{min-height:40px;border-radius:8px;border:1px solid var(--line);background:#09090b;font-weight:bold;font-size:13px}
@@ -282,6 +283,10 @@
   <button type="button" class="wide" onclick="newProject()" data-i18n="newProject">New project</button>
   <div id="projectList" class="links"></div>
 </div>
+<div id="shareMenu" class="panel">
+  <h3 data-i18n="menuShare">Share</h3>
+  <div id="shareList" dir="ltr"></div>
+</div>
 <div id="helpMenu" class="panel">
   <h3 data-i18n="howTitle">How to use - 3 steps</h3>
   <ul>
@@ -332,7 +337,7 @@ function applyLang(lang){
 }
 
 /* ---------- menus: one at a time, each under its own button ---------- */
-const ANCHORS={toolsMenu:'toolsBtn',settingsPanel:'settingsBtn',langMenu:'langBtn',helpMenu:'helpBtn',projectPanel:'qForm'};
+const ANCHORS={toolsMenu:'toolsBtn',settingsPanel:'settingsBtn',langMenu:'langBtn',helpMenu:'helpBtn',projectPanel:'qForm',shareMenu:'toolsBtn'};
 function closePanels(){ document.querySelectorAll('.panel').forEach(p=>p.classList.remove('open')); }
 function openPanel(id){
   closePanels();
@@ -509,13 +514,36 @@ function doPublish(){
   if(currentUrls){ const n=current.name; showResult(currentUrls.map(linkRow)); say(()=>t().uploaded+n); return; }
   upload();
 }
-async function doShare(){
+const SHARE_TO=[ // name, address (u = link, x = file name; both URL-encoded)
+  ['WhatsApp',(u,x)=>`https://wa.me/?text=${x}%20${u}`],
+  ['Facebook',u=>`https://www.facebook.com/sharer/sharer.php?u=${u}`],
+  ['Telegram',(u,x)=>`https://t.me/share/url?url=${u}&text=${x}`],
+  ['X',(u,x)=>`https://twitter.com/intent/tweet?url=${u}&text=${x}`],
+  ['LinkedIn',u=>`https://www.linkedin.com/sharing/share-offsite/?url=${u}`],
+  ['Reddit',(u,x)=>`https://www.reddit.com/submit?url=${u}&title=${x}`],
+  ['Email',(u,x)=>`mailto:?subject=${x}&body=${u}`],
+  ['SMS',(u,x)=>`sms:?&body=${x}%20${u}`],
+  // these two ask which conversation, so the link reaches one person
+  ['Arena-Clips',(u,x)=>`https://zenith-royal.net/?share_text=${x}%0A${u}`],
+  ['GDNA Arena',(u,x)=>`https://gdnaarena.app/messages?title=${x}&url=${u}`],
+];
+function doShare(){
   if(!needFile()) return;
   closePanels();
   if(!currentUrls) return say(()=>t().publishFirst);
-  const text=currentUrls.join('\n');
-  if(navigator.share){ try{ await navigator.share({title:current.name,text}); return; }catch(e){ if(e.name==='AbortError') return; } }
-  copy(text);
+  const name=current.name, all=currentUrls.join('\n'), u=encodeURIComponent(currentUrls[0]), x=encodeURIComponent(name);
+  const rows=SHARE_TO.map(([label,href])=>{
+    const a=el('a',label), to=href(u,x);
+    a.className='item'; a.href=to;
+    if(to.startsWith('https:')){ a.target='_blank'; a.rel='noopener'; }
+    return a;
+  });
+  const button=(label,run)=>{ const b=el('button',label); b.type='button'; b.className='item'; b.onclick=run; return b; };
+  rows.push(button('📋 '+t().copy,()=>copy(all)));
+  // the phone's own share sheet, for every other app
+  if(navigator.share) rows.push(button('•••',()=>navigator.share({title:name,text:all}).catch(()=>{})));
+  $('shareList').replaceChildren(...rows);
+  openPanel('shareMenu');
 }
 async function doRecord(){
   closePanels();
