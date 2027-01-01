@@ -182,6 +182,7 @@
   async function chunkHeaders(j, f, i) {
     const headers = await auth(j.id);
     headers['x-upload-size'] = String(j.size); // lets a full server refuse before the file is sent
+    if ((j.edits || (j.quality && j.quality !== 'original')) && /\.(mp4|mov|webm|m4v)$/i.test(j.name)) headers['x-upload-process'] = '1'; // needs more room
     if (crypto.subtle) {
       const hash = await crypto.subtle.digest('SHA-256', await f.slice(i * chunkOf(j), (i + 1) * chunkOf(j)).arrayBuffer());
       headers['x-chunk-sha256'] = Array.from(new Uint8Array(hash), (b) => b.toString(16).padStart(2, '0')).join('');
