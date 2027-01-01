@@ -96,7 +96,8 @@
   /* while a file is being sent the tools step aside, so the upload buttons stay on screen */
   body.editing[data-stage=preview]:not(.sending) #editor{display:block}
   body.editing:not(.sending) #stage{height:clamp(260px,calc(100dvh - 430px),600px)}
-  .ed-tabs{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:4px}
+  .ed-tabs{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:4px}
+  .ed-tabs button:last-child small{overflow-wrap:anywhere}
   .ed-tabs button,.ed-row button,#editor [data-track] button,.ed-reset{min-height:40px;border-radius:8px;border:1px solid var(--line);background:#18181b;padding:4px 8px}
   .ed-tabs button{display:flex;flex-direction:column;align-items:center;gap:2px;font-size:17px;line-height:1.1;padding:6px 2px}
   .ed-tabs small{font-size:10px;line-height:1.2;text-align:center}
@@ -128,6 +129,11 @@
   .panel.open{display:block}
   .panel h3{margin:0 0 8px;font-size:13px;color:var(--gold)}
   #toolsMenu{left:max(10px,calc(50% - 480px));width:220px}
+  .hl-item{padding-block:6px}
+  .hl-item small{display:block;font-size:11px;line-height:1.35;color:var(--muted)}
+  .links .clip video{display:block;width:100%;max-height:260px;margin:8px 0;border-radius:8px;background:#000}
+  .links .clip button{width:calc(50% - 3px)}
+  .links .clip button+button{margin-inline-start:6px}
   #toolsMenu hr{border:0;border-top:1px solid var(--line);margin:4px 0}
   #settingsPanel,#langMenu,#helpMenu{right:max(10px,calc(50% - 480px))}
   #projectPanel{left:0;right:0;margin:0 auto;width:min(620px,calc(100vw - 20px))}
@@ -211,6 +217,7 @@
         <button type="button" class="item" onclick="openTool('text')">🔤 <span data-i18n="ed_text">Text</span></button>
         <button type="button" class="item" onclick="openTool('audio')">⚡ <span data-i18n="ed_audio">Speed &amp; audio</span></button>
         <button type="button" class="item" onclick="openTool('filters')">🎨 <span data-i18n="ed_filters">Filters</span></button>
+        <button type="button" class="item hl-item" onclick="openTool('highlights')">✨ <span>Auto-Highlights<small data-i18n="ed_hlHint">Finds goal roars and decisive moments from the sound and cuts them in seconds</small></span></button>
         <hr>
       </div>
       <button type="button" class="item" onclick="doRecord()">🎙️ <span id="recLabel">Record</span></button>
@@ -335,7 +342,7 @@ function applyLang(lang){
   $('status').textContent=statusText();
   renderInfo(); renderProjects();
   if(typeof renderJobs==='function') renderJobs();
-  document.querySelectorAll('.links button').forEach(b=>b.textContent='📋 '+t().copy);
+  document.querySelectorAll('.links button:not([aria-label])').forEach(b=>b.textContent='📋 '+t().copy);
 }
 
 /* ---------- menus: one at a time, each under its own button ---------- */
@@ -506,7 +513,15 @@ function linkRow(url){
   const p=el('p'), a=el('a',url), b=el('button','📋 '+t().copy);
   a.href=url; a.target='_blank'; a.rel='noopener'; a.dir='ltr';
   b.onclick=()=>copy(url);
-  p.append(a,el('br'),b); return p;
+  const clip=/-highlight-(\d)\.mp4$/.exec(url);
+  if(!clip){ p.append(a,el('br'),b); return p; }
+  // an Auto-Highlights clip: preview, copy and share on its own card
+  p.className='clip';
+  const video=el('video'); video.src=url; video.controls=true; video.preload='metadata'; video.playsInline=true;
+  const share=el('button','🔗'); share.type='button'; share.setAttribute('aria-label',t().menuShare);
+  // the click would otherwise reach the page and close the menu just opened
+  share.onclick=e=>{ e.stopPropagation(); doShare(url,`Highlight ${clip[1]}`); };
+  p.append(el('b',`Highlight ${clip[1]}`),video,a,b,share); return p;
 }
 async function copy(text){ try{ await navigator.clipboard.writeText(text); say(()=>t().copied); }catch{ say(text); } }
 
@@ -529,11 +544,13 @@ const SHARE_TO=[ // name, address (u = link, x = file name; both URL-encoded)
   ['Arena-Clips',(u,x)=>`https://zenith-royal.net/?share_text=${x}%0A${u}`],
   ['GDNA Arena',(u,x)=>`https://gdnaarena.app/messages?title=${x}&url=${u}`],
 ];
-function doShare(){
-  if(!needFile()) return;
+// without arguments: every link of the open file; a highlight card passes its own
+function doShare(link,title){
+  if(!link&&!needFile()) return;
   closePanels();
-  if(!currentUrls) return say(()=>t().publishFirst);
-  const name=current.name, all=currentUrls.join('\n'), u=encodeURIComponent(currentUrls[0]), x=encodeURIComponent(name);
+  const urls=link?[link]:currentUrls;
+  if(!urls) return say(()=>t().publishFirst);
+  const name=title||current.name, all=urls.join('\n'), u=encodeURIComponent(urls[0]), x=encodeURIComponent(name);
   const rows=SHARE_TO.map(([label,href])=>{
     const a=el('a',label), to=href(u,x);
     a.className='item'; a.href=to;
