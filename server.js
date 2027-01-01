@@ -636,6 +636,9 @@ paymentRoutes(app, { api, takeSignup });
 gdnaRoutes(app, { api, takeSignup });
 fileRoutes(app, { api, s3, Bucket, cdnUrl: CDN_URL });
 
+// the admin's studio; "/" is the public page (public/guest.js)
+app.get('/admin-login', (_req, res) => res.sendFile('index.html', { root: 'public' }));
+
 for (const page of ['pricing', 'account', 'admin-subscribers']) {
   app.get(`/${page}`, (_req, res) => res.sendFile(`${page}.html`, { root: 'public' }));
 }

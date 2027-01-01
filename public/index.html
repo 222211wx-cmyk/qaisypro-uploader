@@ -219,6 +219,7 @@
       <button type="button" class="item" onclick="doExport()">📤 <span data-i18n="menuExport">Export</span></button>
       <button type="button" class="item" onclick="doDownload()">⬇️ <span data-i18n="menuDownload">Download</span></button>
       <button type="button" class="item danger" onclick="doDelete()" data-i18n="deleteBtn">🗑️ Delete</button>
+      <a class="item" id="adminLink" href="/admin-subscribers" hidden>👥 Subscribers</a>
       <button type="button" class="item embed-only" data-menu onclick="togglePanel('langMenu')" data-i18n-aria="languages" aria-label="Languages">🌐</button>
     </div>
 
@@ -297,16 +298,17 @@
   <p data-i18n="howNote">What you get? A link.</p>
   <p><span data-i18n="brand">⚡ Arena-Clips - GDNA-ARENA</span><br><span data-i18n="tagline">Take / Paste / Share - Powered by TITAN</span></p>
 </div>
-<script src="i18n.js"></script>
-<script src="upload-core.js"></script>
-<script src="editor.js"></script>
+<script src="/i18n.js"></script>
+<script src="/upload-core.js"></script>
+<script src="/editor.js"></script>
 <script>
 const LANGS=[['en','English'],['id','🇮🇩 Bahasa Indonesia'],['darija','الدارجة المغربية'],['ar','العربية'],['fr','Français'],['es','Español'],['pt','Português'],['de','Deutsch'],['it','Italiano'],['tr','Türkçe'],['hi','हिन्दी'],['zh','中文'],['ja','日本語'],['ko','한국어'],['ru','Русский']];
 const $=id=>document.getElementById(id);
 const el=(tag,text)=>{ const e=document.createElement(tag); if(text) e.textContent=text; return e; };
 const store={ get:k=>{ try{return localStorage.getItem(k)}catch{return null} }, set:(k,v)=>{ try{localStorage.setItem(k,v)}catch{} } };
 
-let currentLang=store.get('qaisyLang')||store.get('qaisypro-lang'); if(!I18N[currentLang]) currentLang='en';
+let currentLang=store.get('qaisyLang')||store.get('qaisypro-lang'); // a first visit gets the phone's language
+if(!I18N[currentLang]) currentLang=I18N[navigator.language?.slice(0,2)]?navigator.language.slice(0,2):'en';
 let current=null, currentUrls=null, objectUrl=null, mounted=null, zoom=100, angle=0, baseWidth=0, recorder=null;
 const t=()=>({...I18N.en,...I18N[currentLang]});
 
@@ -597,8 +599,9 @@ function doDelete(){ if(needFile() && confirm(t().confirmDelete)){ closePanels()
 
 applyLang(currentLang);
 </script>
-<script src="upload-ui.js"></script>
-<script src="embed.js"></script>
-<script src="admin.js"></script>
+<script src="/upload-ui.js"></script>
+<script src="/embed.js"></script>
+<script src="/admin.js"></script>
+<script src="/guest.js"></script>
 </body>
 </html>

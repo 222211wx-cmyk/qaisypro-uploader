@@ -1,7 +1,8 @@
-// Admin password gate for the standalone page. The studio frame (?embed=1) uses
-// its own upload permit. The server enforces access; this is only the form.
+// Admin password gate, only at /admin-login: "/" is public (guest.js) and the studio
+// frame (?embed=1) uses its own upload permit. The server enforces access; this is only the form.
 (() => {
-  if (new URLSearchParams(location.search).get('embed') === '1') return;
+  if (location.pathname.replace(/\/$/, '') !== '/admin-login') return;
+  document.getElementById('adminLink').hidden = false;
   let gate = null;
   function show() {
     if (gate) return;

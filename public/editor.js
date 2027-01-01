@@ -300,7 +300,9 @@
     const job = { id: 'asset-' + crypto.randomUUID() };
     for (let i = 0; i < QU.total(blob.size); i++) {
       for (let attempt = 0; ; attempt++) {
-        const res = await fetch('/api/upload/chunk', { method: 'POST', headers: await QU.chunkHeaders(job, blob, i), body: QU.chunkForm(job, blob, i) }).catch(() => null);
+        const headers = await QU.chunkHeaders(job, blob, i);
+        if (QU.token) headers.authorization = 'Bearer ' + QU.token; // a new subscriber publishing from "/"
+        const res = await fetch('/api/upload/chunk', { method: 'POST', headers, body: QU.chunkForm(job, blob, i) }).catch(() => null);
         if (res?.ok) break;
         if (attempt >= 2) throw new Error((await res?.json().catch(() => null))?.error || 'Network error');
         await new Promise((r) => setTimeout(r, 1000 * 2 ** attempt));
