@@ -28,7 +28,7 @@ app.use((req, res, next) => {
   const origin = req.get('origin');
   res.setHeader('Access-Control-Allow-Origin', CORS_ORIGINS.includes(origin) ? origin : CORS_ORIGINS[0]);
   // "*" would not cover Authorization, so the headers are listed
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-API-Key, X-Chunk-SHA256, X-Titan-Internal');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-API-Key, X-Chunk-SHA256, X-Upload-Size, X-Titan-Internal');
   res.setHeader('Access-Control-Allow-Methods', 'GET,POST,OPTIONS');
   res.setHeader('Vary', 'Origin');
   if (req.method === 'OPTIONS') return res.sendStatus(200);
@@ -219,8 +219,9 @@ async function ffmpegArgs(input, output, side, edits) {
     '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '23', '-pix_fmt', 'yuv420p', '-threads', '2', '-movflags', '+faststart', output];
 }
 
-function transcode(input, output, side, edits, priority) {
+function transcode(input, output, side, edits, priority, precheck) {
   const run = async () => {
+    precheck();
     const args = await ffmpegArgs(input, output, side, edits);
     await new Promise((resolve, reject) => {
       const ff = spawn('ffmpeg', args, { stdio: ['ignore', 'ignore', 'pipe'] });
@@ -358,6 +359,17 @@ const chunksDir = process.env.CHUNKS_DIR || path.join(volume || os.tmpdir(), 'qa
 const incomingDir = path.join(chunksDir, '_incoming');
 fs.mkdirSync(incomingDir, { recursive: true });
 const uploadChunk = multer({ dest: incomingDir, limits: { fileSize: UPLOAD_CHUNK + 1, files: 1, fields: 5 } });
+// Disk space guard: a file needs room for its chunks, the assembled copy and the transcoded one,
+// so 3 times its size must fit, and never less than MIN_FREE_BYTES. `held` is what this upload
+// already has on the disk, which counts as room it does not need again.
+const MIN_FREE_BYTES = 1536 * MB;
+const diskBytes = () => { const d = fs.statfsSync(chunksDir); return { free: d.bavail * d.bsize, total: d.blocks * d.bsize }; };
+const noSpace = () => new UserError(507, 'Server temporary buffer is busy, please try a smaller file or retry shortly');
+function assertDiskSpace(size, held = 0) {
+  if (diskBytes().free + held < Math.max(3 * size, MIN_FREE_BYTES)) throw noSpace();
+}
+// a file this disk can never take must not sit on it until the sweep
+const dropIfNeverFits = (dir, size) => { if (3 * size > diskBytes().total) fs.rmSync(dir, { recursive: true, force: true }); };
 const jobs = new Map(); // uploadId -> running publish
 const failures = new Map(); // uploadId -> last publish error
 
@@ -417,6 +429,9 @@ app.post('/api/upload/chunk', requireUploader, uploadChunk.single('chunk'), (req
     const total = listChunks(dir).filter((i) => i !== index).reduce((sum, i) => sum + chunkSize(dir, i), 0) + req.file.size;
     if (total > MAX_UPLOAD_BYTES) return refuse(413, 'File too large');
     if (req.permit && total > req.permit.max) return refuse(403, 'File larger than permitted');
+    // the page announces the whole size, so a file that cannot fit is refused on its first chunk
+    const size = Math.max(total, Number(req.get('x-upload-size')) || 0);
+    try { assertDiskSpace(size, total); } catch (e) { dropIfNeverFits(dir, size); throw e; }
     if (req.subscriber) {
       assertCanUpload(req.subscriber, total);
       // unfinished uploads may not pile up past the plan either
@@ -462,6 +477,7 @@ async function publish(dir, subscriber, { teamLink = 'hassania', fileName = 'cli
     if (name.toLowerCase().endsWith('.zip')) {
       uploaded.push(...await publishZip(finalPath, stamp, subscriber));
     } else {
+      const bytes = fs.statSync(finalPath).size;
       let source = finalPath;
       let side = { '1080p': 1080, '720p': 720, '480p': 480 }[quality];
       const edits = cleanEdits(rawEdits);
@@ -479,8 +495,11 @@ async function publish(dir, subscriber, { teamLink = 'hassania', fileName = 'cli
       if ((side || edits) && typeOf(name).startsWith('video/')) {
         try {
           // GDNA and Zenith are never queued behind outside users
-          await transcode(finalPath, `${finalPath}.mp4`, side || 4320, edits, subscriber ? PLANS[subscriber.plan].priority : 1);
+          // checked when its turn comes: the chunks and the assembled copy are on the disk by now
+          await transcode(finalPath, `${finalPath}.mp4`, side || 4320, edits, subscriber ? PLANS[subscriber.plan].priority : 1,
+            () => assertDiskSpace(bytes, 2 * bytes));
           source = `${finalPath}.mp4`;
+          fs.rmSync(finalPath, { force: true }); // not needed any more
           name = `${name.slice(0, name.length - path.extname(name).length)}-${side ? `${side}p` : 'edit'}.mp4`;
         } catch (e) {
           // never publish the unedited original: the user may have cut something out
@@ -499,12 +518,11 @@ async function publish(dir, subscriber, { teamLink = 'hassania', fileName = 'cli
     for (const a of assets) fs.rmSync(a.dir, { recursive: true, force: true });
     return result;
   } catch (e) {
-    if (e instanceof UserError) removeChunks(dir); // a rejected file does not stay on disk
+    if (e instanceof UserError && e.status !== 507) removeChunks(dir); // a rejected file does not stay on disk; a full disk is worth a retry
     throw e;
   } finally {
-    fs.rm(finalPath, { force: true }, () => {});
-    fs.rm(`${finalPath}.mp4`, { force: true }, () => {});
-    for (const a of assets) fs.rm(a.file, { force: true }, () => {});
+    // freed at once, not left for the sweep
+    for (const file of [finalPath, `${finalPath}.mp4`, ...assets.map((a) => a.file)]) fs.rmSync(file, { force: true });
   }
 }
 
@@ -543,6 +561,7 @@ app.post('/api/upload/finish', requireUploader, async (req, res) => {
       const complete = have.length === total && have.every((v, i) => v === i)
         && have.reduce((sum, i) => sum + chunkSize(dir, i), 0) === size;
       if (!complete) return res.status(409).json({ success: false, error: 'Missing chunks', uploaded: have });
+      try { assertDiskSpace(size, size); } catch (e) { dropIfNeverFits(dir, size); throw e; }
       failures.delete(dir);
       const job = publish(dir, req.subscriber, req.body);
       jobs.set(dir, job);

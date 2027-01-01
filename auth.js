@@ -42,7 +42,7 @@ const isInternal = (req) => Boolean(env('TITAN_INTERNAL_SECRET')) && CORS_ORIGIN
   && same(req.get('x-titan-internal') || '', env('TITAN_INTERNAL_SECRET'));
 
 export const PERMIT_TYPES = ['mp4', 'm4v', 'mov', 'webm'];
-const SESSION_MS = 400 * 24 * 3600e3; // the longest a browser keeps a cookie; renewed on every visit
+const SESSION_MS = 7 * 24 * 3600e3; // counted from the login; visits do not extend it
 const COOKIE = 'titan_admin';
 
 // "v1.<payload>.<signature>" signed with TITAN_PERMIT_SECRET
@@ -70,7 +70,8 @@ export function hasSession(req) {
   if (origin && origin.replace(/^https?:\/\//, '') !== req.get('host')) return false;
   const value = (req.get('cookie') || '').split(';').map((c) => c.trim()).find((c) => c.startsWith(`${COOKIE}=`));
   const [expires, signature] = (value?.slice(COOKIE.length + 1) || '').split('.');
-  return Number(expires) > Date.now() && same(signature || '', hmac(key, expires));
+  // the upper bound ends cookies issued when sessions lasted longer
+  return Number(expires) > Date.now() && Number(expires) <= Date.now() + SESSION_MS && same(signature || '', hmac(key, expires));
 }
 
 const hasApiKey = (req) => isApiKey(req.get('x-api-key')) || isApiKey(bearerOf(req));
@@ -150,7 +151,6 @@ export function adminRoutes(app) {
   app.get('/api/admin/session', (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     if (!hasSession(req)) return deny(res, 401, 'Unauthorized');
-    signIn(res, sessionKey());
     res.json({ success: true });
   });
   app.post('/api/admin/login', (req, res) => {
