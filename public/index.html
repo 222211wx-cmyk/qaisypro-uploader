@@ -14,28 +14,33 @@
   button:focus-visible,#dropZone:focus-visible,a:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
   .column{width:100%;max-width:960px;margin:0 auto}
 
-  /* header: one row, same order in every language */
-  #appHeader{position:sticky;top:0;z-index:30;background:var(--bg);border-bottom:1px solid var(--line);padding:8px 10px}
-  .bar{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:6px}
-  .side{display:flex;gap:6px;align-items:center}
-  .side.end{justify-content:flex-end}
-  .hbtn{display:flex;align-items:center;justify-content:center;gap:5px;height:40px;min-width:40px;padding:0 10px;border-radius:10px;background:#18181b;border:1px solid var(--line);white-space:nowrap;font-size:13px}
-  .title{text-align:center;min-width:0;line-height:1.3}
-  .title b{display:block;font-size:12px;letter-spacing:.04em;color:var(--gold);white-space:nowrap}
-  .title span{display:block;font-size:10px;color:var(--muted);white-space:nowrap}
-  body.recording #toolsBtn{background:#c00;border-color:#c00}
+  /* header: brand on one line, the five actions under it (one line on wide screens) */
+  #appHeader{position:sticky;top:0;z-index:30;background:rgba(9,9,11,.94);backdrop-filter:blur(8px);border-bottom:1px solid var(--line);padding:8px 10px}
+  .bar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px}
+  .title{line-height:1.3;text-decoration:none;color:inherit;margin:0 auto}
+  .title b{display:block;font-size:13px;letter-spacing:.04em;color:var(--gold);text-align:center}
+  .title span{display:block;font-size:10px;color:var(--muted);text-align:center}
+  .hnav{display:grid;grid-template-columns:1.5fr repeat(4,1fr);gap:5px;width:100%}
+  .hbtn{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;min-height:46px;min-width:0;padding:3px 4px;border-radius:12px;background:#18181b;border:1px solid var(--line);color:inherit;text-decoration:none;font-size:16px;line-height:1.15;cursor:pointer}
+  .hbtn small{font-size:10px;text-align:center;overflow-wrap:anywhere}
+  .hbtn.gold{background:linear-gradient(135deg,#fde68a,#f59e0b);border-color:#f59e0b;color:#09090b;font-weight:bold}
+  .hbtn.on{border-color:var(--gold);color:var(--gold);background:#2a220a}
+  .hbtn.gold.on{color:#09090b;background:linear-gradient(135deg,#fef3c7,#fbbf24)}
+  @media (min-width:700px){ .title{margin:0} .title b,.title span{text-align:left} .hnav{display:flex;width:auto} .hbtn{flex-direction:row;gap:6px;padding:0 14px;min-height:42px} .hbtn small{font-size:13px} }
+  button{transition:transform .08s,background .15s,border-color .15s}
+  button:active:not(:disabled),a.hbtn:active,.tool:active{transform:scale(.95);border-color:var(--gold)}
 
   main{padding:10px}
-  .search-row{display:flex;gap:6px}
-  .search-row form{flex:1;margin:0;min-width:0}
-  #q{width:100%;height:42px;border-radius:10px;border:1px solid var(--line);background:#18181b;color:#f4f4f5;padding:0 14px;font:16px system-ui,sans-serif;outline:none}
+  #qForm{margin:0 0 8px}
+  #q{width:100%;height:42px;border-radius:10px;border:1px solid var(--line);background:#09090b;color:#f4f4f5;padding:0 14px;font:16px system-ui,sans-serif;outline:none}
   #q:focus{border-color:var(--gold)}
-  #helpBtn{width:42px;height:42px;flex:none;border-radius:50%;font-weight:bold;color:var(--muted)}
+  .panel hr{border:0;border-top:1px solid var(--line);margin:8px 0}
 
   /* stage: one rectangle that is the picker, then the preview, then the result */
-  #stage{margin-top:10px;height:clamp(280px,calc(100vh - 250px),620px);height:clamp(280px,calc(100dvh - 250px),620px);border:1px solid var(--line);border-radius:16px;background:var(--card);overflow:hidden}
+  #stage{height:clamp(280px,calc(100vh - 200px),620px);height:clamp(280px,calc(100dvh - 200px),620px);border:1px solid var(--line);border-radius:16px;background:var(--card);overflow:hidden}
   #stage>div{height:100%}
-  body:has(.job) #stage{height:clamp(240px,calc(100dvh - 370px),600px)}
+  body:has(.job) #stage{height:clamp(240px,calc(100dvh - 330px),600px)}
+  .badge{font-style:normal;font-weight:bold;font-size:13px;padding:5px 14px;border-radius:99px;color:var(--gold);border:1px solid rgba(251,191,36,.5);background:#2a220a}
   #dropZone{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;padding:20px;text-align:center;cursor:pointer;border:2px dashed #3f3f46;border-radius:16px;transition:border-color .2s,background .2s}
   #dropZone:hover{border-color:var(--gold)}
   #dropZone.over{border-color:var(--gold);background:#332b0d}
@@ -95,7 +100,7 @@
   #editor{display:none;margin-top:8px;padding:8px;border:1px solid var(--line);border-radius:14px;background:var(--card)}
   /* while a file is being sent the tools step aside, so the upload buttons stay on screen */
   body.editing[data-stage=preview]:not(.sending) #editor{display:block}
-  body.editing:not(.sending) #stage{height:clamp(260px,calc(100dvh - 430px),600px)}
+  body.editing:not(.sending) #stage{height:clamp(240px,calc(100dvh - 400px),560px)}
   .ed-tabs{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:4px}
   .ed-tabs button:last-child small{overflow-wrap:anywhere}
   .ed-tabs button,.ed-row button,#editor [data-track] button,.ed-reset{min-height:40px;border-radius:8px;border:1px solid var(--line);background:#18181b;padding:4px 8px}
@@ -124,19 +129,46 @@
   .ed-frame video{width:100%;height:100%;object-fit:cover}
   .ed-frame canvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
 
+  /* screen 2: the published video and every tool that works on it */
+  html:not(.embed) body[data-stage=result] #stage{height:auto;border:0;background:none;overflow:visible}
+  html:not(.embed) body[data-stage=result] #resultBox{padding:0;overflow:visible}
+  html:not(.embed) body[data-stage=result] :is(.action,#status,#resultBox h2,#againBtn){display:none}
+  html:not(.embed) #resultBox>div{max-width:760px}
+  .final{display:flex;flex-direction:column;gap:12px}
+  .final h1{margin:6px 0 0;font-size:20px;color:#34d399}
+  .final .media{display:block;width:100%;max-height:50vh;max-height:50dvh;border-radius:16px;border:1px solid rgba(251,191,36,.35);background:#000;object-fit:contain}
+  .final .name{margin:0;color:var(--muted);font-size:12px;overflow-wrap:anywhere}
+  .final .url{display:block;padding:10px;border-radius:10px;border:1px solid var(--line);background:#000;color:var(--gold);font-size:12px;word-break:break-all}
+  .picks{display:flex;flex-wrap:wrap;justify-content:center;gap:6px}
+  .picks button{min-height:36px;padding:0 14px;border-radius:99px;border:1px solid var(--line);background:#18181b}
+  .picks button[aria-pressed=true]{background:var(--gold);border-color:var(--gold);color:#000;font-weight:bold}
+  .tools{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+  @media (min-width:700px){.tools{grid-template-columns:repeat(6,minmax(0,1fr))}}
+  .tool{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;min-height:74px;padding:8px 4px;border-radius:14px;border:1px solid var(--line);background:linear-gradient(180deg,#1f1f23,#141416);font-size:22px;cursor:pointer}
+  .tool small{font-size:11px;font-weight:bold;line-height:1.25}
+  .tool.done{border-color:var(--gold);color:var(--gold)}
+  .tool.danger{color:#f87171}
+  .tool.gold{background:linear-gradient(135deg,#fde68a,#f59e0b);border-color:#f59e0b;color:#09090b}
+
+  #toast{position:fixed;inset:12px auto auto 50%;translate:-50% 0;margin:0;width:max-content;max-width:calc(100vw - 24px);padding:10px 18px;border-radius:99px;border:1px solid var(--gold);background:#1c1917;color:#fef3c7;font-weight:bold;font-size:13px;text-align:center;box-shadow:0 10px 30px rgba(0,0,0,.6);pointer-events:none;overflow:hidden}
+  #toast:popover-open{animation:drop .18s ease-out}
+  #toast.bad{border-color:#f87171;color:#fecaca}
+  @keyframes drop{from{opacity:0;transform:translateY(-10px)}}
+
   /* menus: dropdowns under their button, only one open at a time */
   .panel{display:none;position:fixed;top:var(--top,60px);z-index:40;width:min(280px,calc(100vw - 20px));max-height:calc(100vh - var(--top,60px) - 10px);overflow:auto;padding:10px;background:#18181b;border:1px solid rgba(251,191,36,.45);border-radius:14px;box-shadow:0 16px 40px rgba(0,0,0,.6);text-align:start}
   .panel.open{display:block}
   .panel h3{margin:0 0 8px;font-size:13px;color:var(--gold)}
   #toolsMenu{left:max(10px,calc(50% - 480px));width:220px}
+  #shareMenu{left:0;right:0;margin:0 auto}
   .hl-item{padding-block:6px}
   .hl-item small{display:block;font-size:11px;line-height:1.35;color:var(--muted)}
   .links .clip video{display:block;width:100%;max-height:260px;margin:8px 0;border-radius:8px;background:#000}
   .links .clip button{width:calc(50% - 3px)}
   .links .clip button+button{margin-inline-start:6px}
   #toolsMenu hr{border:0;border-top:1px solid var(--line);margin:4px 0}
-  #settingsPanel,#langMenu,#helpMenu{right:max(10px,calc(50% - 480px))}
-  #projectPanel{left:0;right:0;margin:0 auto;width:min(620px,calc(100vw - 20px))}
+  #settingsPanel,#langMenu{right:max(10px,calc(50% - 480px))}
+  #projectPanel,#helpMenu{left:0;right:0;margin:0 auto;width:min(620px,calc(100vw - 20px))}
   .item{display:flex;align-items:center;gap:8px;width:100%;min-height:42px;padding:0 10px;border:0;border-radius:8px;background:none;text-align:start}
   .item:hover{background:var(--line)}
   .item.danger{color:#f87171}
@@ -154,24 +186,23 @@
   #helpMenu p{margin:8px 0 0;font-size:12px;color:var(--muted)}
 
   @media (max-width:600px){
-    #stage{height:clamp(260px,calc(100dvh - 205px),760px)}
+    #stage{height:clamp(260px,calc(100dvh - 215px),760px)}
     /* an upload in progress needs its buttons on the same screen */
-    body:has(.job) #stage{height:clamp(220px,calc(100dvh - 370px),600px)}
+    body:has(.job) #stage{height:clamp(220px,calc(100dvh - 360px),600px)}
+    body.editing:not(.sending) #stage{height:clamp(230px,46dvh,520px)}
     body[data-stage=preview] #viewer{grid-template-columns:44px minmax(0,1fr) 44px}
     .rail button{width:38px;height:38px}
-    #settingsBtn span{display:none}
-    #uploadBtn{padding:0 14px;font-size:13px}
+    #uploadBtn{padding:0 18px;font-size:15px}
     .job-actions{width:100%}
     .job-actions button{flex:1}
     .job-actions .job-x{flex:0 0 40px}
   }
-  @media (max-width:379px){ #toolsBtn span{display:none} .title b{font-size:11px} }
 
   /* ?embed=1: TITAN as one block of the gdnaarena.app publish card. The parent sizes the
      frame from our height, so nothing here may depend on the frame's own height (no vh). */
   .embed-only{display:none}
   .embed body{min-height:0;overflow:hidden}
-  .embed #appHeader,.embed .search-row{display:none}
+  .embed #appHeader,.embed .badge{display:none}
   .embed main{padding:0}
   .embed .column{max-width:none}
   .embed #stage{margin:0;height:260px}
@@ -189,50 +220,33 @@
 <body data-stage="pick">
 <header id="appHeader">
   <div class="column bar" dir="ltr">
-    <div class="side">
-      <button id="fixedBack" type="button" class="hbtn" data-i18n-aria="back" aria-label="Back" onclick="goBack()">⬅️</button>
-      <button id="toolsBtn" type="button" class="hbtn" data-menu aria-haspopup="true" onclick="togglePanel('toolsMenu')" data-i18n-aria="menuTools" aria-label="Tools">⚡ <span data-i18n="menuTools">Tools</span></button>
-    </div>
-    <div class="title"><b>QAISYPRO • TITAN</b><span>CROSS TEAM ONE</span></div>
-    <div class="side end">
-      <button id="settingsBtn" type="button" class="hbtn" data-menu aria-haspopup="true" onclick="togglePanel('settingsPanel')" data-i18n-aria="settings" aria-label="Settings">⚙️ <span data-i18n="settings">Settings</span></button>
-      <button id="langBtn" type="button" class="hbtn" data-menu aria-haspopup="true" onclick="togglePanel('langMenu')" data-i18n-aria="languages" aria-label="Languages">🌐</button>
-    </div>
+    <a class="title" href="/"><b>QAISYPRO • TITAN</b><span>CROSS TEAM ONE</span></a>
+    <nav class="hnav">
+      <button id="keyBtn" type="button" class="hbtn gold">🔑 <small dir="auto" data-i18n="ui_getKey">Free 5GB · Get Key</small></button>
+      <a class="hbtn" id="pricingBtn" href="/pricing">💎 <small dir="auto" data-i18n="ui_pricing">Pricing</small></a>
+      <a class="hbtn" id="accountBtn" href="/account">👤 <small dir="auto" data-i18n="ui_account">My Account</small></a>
+      <button id="settingsBtn" type="button" class="hbtn" data-menu aria-haspopup="true" onclick="togglePanel('settingsPanel')">⚙️ <small dir="auto" data-i18n="settings">Settings</small></button>
+      <button id="langBtn" type="button" class="hbtn" data-menu aria-haspopup="true" onclick="togglePanel('langMenu')">🌐 <small dir="auto" data-i18n="languages">Languages</small></button>
+    </nav>
   </div>
 </header>
 
 <main>
   <div class="column">
-    <div class="search-row">
-      <form id="qForm" role="search" onsubmit="return false">
-        <input id="q" type="search" autocomplete="off" oninput="search()" data-i18n-ph="search" data-i18n-aria="search" placeholder="Title, caption, #tag or create" aria-label="Title, caption, #tag or create">
-      </form>
-      <button id="helpBtn" type="button" class="hbtn" data-menu aria-haspopup="true" onclick="togglePanel('helpMenu')" data-i18n-aria="howTitle" aria-label="How to use">?</button>
-    </div>
-
     <div id="toolsMenu" class="panel">
-      <div class="edit-items">
-        <button type="button" class="item" onclick="openTool('trim')">✂️ <span data-i18n="ed_trim">Trim</span></button>
-        <button type="button" class="item" onclick="openTool('ratio')">📐 <span data-i18n="ed_ratio">Format</span></button>
-        <button type="button" class="item" onclick="openTool('text')">🔤 <span data-i18n="ed_text">Text</span></button>
-        <button type="button" class="item" onclick="openTool('audio')">⚡ <span data-i18n="ed_audio">Speed &amp; audio</span></button>
-        <button type="button" class="item" onclick="openTool('filters')">🎨 <span data-i18n="ed_filters">Filters</span></button>
-        <button type="button" class="item hl-item" onclick="openTool('highlights')">✨ <span>Auto-Highlights<small data-i18n="ed_hlHint">Finds goal roars and decisive moments from the sound and cuts them in seconds</small></span></button>
-        <hr>
-      </div>
       <button type="button" class="item" onclick="doRecord()">🎙️ <span id="recLabel">Record</span></button>
       <button type="button" class="item" onclick="openProject()">📁 <span data-i18n="projectShort">Project</span></button>
       <button type="button" class="item" onclick="doShare()">🔗 <span data-i18n="menuShare">Share</span></button>
       <button type="button" class="item" onclick="doExport()">📤 <span data-i18n="menuExport">Export</span></button>
       <button type="button" class="item" onclick="doDownload()">⬇️ <span data-i18n="menuDownload">Download</span></button>
       <button type="button" class="item danger" onclick="doDelete()" data-i18n="deleteBtn">🗑️ Delete</button>
-      <a class="item" id="adminLink" href="/admin-subscribers" hidden>👥 Subscribers</a>
       <button type="button" class="item embed-only" data-menu onclick="togglePanel('langMenu')" data-i18n-aria="languages" aria-label="Languages">🌐</button>
     </div>
 
     <div id="stage">
       <div id="dropZone" role="button" tabindex="0" onclick="pickFile()" onkeydown="if(event.target===this&&(event.key==='Enter'||event.key===' ')){event.preventDefault();pickFile()}">
         <button type="button" id="recStage" onclick="event.stopPropagation();doRecord()"></button>
+        <em class="badge" data-i18n="ui_badge">✨ Free 5GB</em>
         <svg fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.6" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12"/></svg>
         <strong data-i18n="choose">Choose File</strong>
         <span data-i18n="dragDrop">Drag &amp; Drop</span>
@@ -261,8 +275,6 @@
     </div>
     <input type="file" id="fileInput" hidden>
 
-    <div id="editor"></div>
-
     <div class="action">
       <div class="progress">
         <div class="progress-text">
@@ -271,9 +283,10 @@
         </div>
         <div class="track"><div id="arenaBar"></div></div>
       </div>
-      <button type="button" id="uploadBtn" onclick="doPublish()" data-i18n="upload">Upload - QAISYPRO</button>
+      <button type="button" id="uploadBtn" onclick="doPublish()" data-i18n="menuPublish">Publish</button>
     </div>
     <p id="status" role="status"></p>
+    <div id="editor"></div>
     <div id="jobs" aria-live="polite"></div>
   </div>
 </main>
@@ -281,6 +294,12 @@
 <div id="settingsPanel" class="panel">
   <h3 data-i18n="settingsQuality">Quality</h3>
   <div class="q-row" data-quality></div>
+  <hr>
+  <button type="button" class="item" onclick="openProject()">📁 <span data-i18n="menuProject">Project - New / My Projects</span></button>
+  <button type="button" class="item" onclick="doRecord()">🎙️ <span data-i18n="menuRecord">Record</span></button>
+  <button type="button" class="item" onclick="doExport()">📤 <span data-i18n="menuExport">Export</span></button>
+  <button type="button" class="item" onclick="openPanel('helpMenu')">❔ <span data-i18n="howTitle">How to use - 3 steps</span></button>
+  <a class="item" id="adminLink" href="/admin-subscribers" hidden>👥 Subscribers</a>
 </div>
 <div id="langMenu" class="panel">
   <h3 data-i18n="languages">Languages</h3>
@@ -288,6 +307,7 @@
 </div>
 <div id="projectPanel" class="panel">
   <h3 data-i18n="menuProject">Project - New / My Projects</h3>
+  <form id="qForm" role="search" onsubmit="return false"><input id="q" type="search" autocomplete="off" oninput="renderProjects()" data-i18n-ph="search" data-i18n-aria="search" placeholder="Search"></form>
   <button type="button" class="wide" onclick="newProject()" data-i18n="newProject">New project</button>
   <div id="projectList" class="links"></div>
 </div>
@@ -346,32 +366,24 @@ function applyLang(lang){
 }
 
 /* ---------- menus: one at a time, each under its own button ---------- */
-const ANCHORS={toolsMenu:'toolsBtn',settingsPanel:'settingsBtn',langMenu:'langBtn',helpMenu:'helpBtn',projectPanel:'qForm',shareMenu:'toolsBtn'};
-function closePanels(){ document.querySelectorAll('.panel').forEach(p=>p.classList.remove('open')); }
+const ANCHORS={settingsPanel:'settingsBtn',langMenu:'langBtn',helpMenu:'settingsBtn',projectPanel:'settingsBtn',shareMenu:'settingsBtn'};
+function closePanels(){ document.querySelectorAll('.panel').forEach(p=>p.classList.remove('open')); markHeader(); }
+function markHeader(){ for(const [panel,btn] of [['settingsPanel','settingsBtn'],['langMenu','langBtn']]) $(btn).classList.toggle('on',$(panel).classList.contains('open')); }
 function openPanel(id){
   closePanels();
   const bottom=$(ANCHORS[id]).getBoundingClientRect().bottom;
   $(id).style.setProperty('--top',Math.max(8,bottom+6)+'px');
   $(id).classList.add('open');
+  markHeader();
 }
 function togglePanel(id){ if($(id).classList.contains('open')) closePanels(); else openPanel(id); }
-document.addEventListener('click',e=>{ if(!e.target.closest('.panel,[data-menu],#qForm')) closePanels(); });
+document.addEventListener('click',e=>{ if(!e.target.closest('.panel,[data-menu]')) closePanels(); });
 document.addEventListener('keydown',e=>{ if(e.key==='Escape') closePanels(); });
 // status is kept as a function so it can be re-written in another language
 let statusText=()=>'';
-const say=msg=>{ statusText=typeof msg==='function'?msg:()=>msg; $('status').textContent=statusText(); };
+const say=msg=>{ statusText=typeof msg==='function'?msg:()=>msg; const text=statusText(); $('status').textContent=text; if(text&&!/\d%/.test(text)) window.toast?.(text); };
 // same idea for the upload state above the progress bar
 const arena=key=>{ $('arenaStatus').dataset.i18n=key; $('arenaStatus').textContent=t()[key]; };
-
-/* ---------- back, search ---------- */
-// back closes a menu first, then the open file, and only then leaves the page
-function goBack(){
-  if(document.querySelector('.panel.open')) closePanels();
-  else if(document.body.dataset.stage!=='pick') closeViewer();
-  else if(window.history.length>1) window.history.back();
-  else window.location.href='/';
-}
-function search(){ renderProjects(); if($('q').value.trim()) openPanel('projectPanel'); else closePanels(); }
 
 /* ---------- import ---------- */
 // cleared before opening, never right after picking: the chosen file stays in the input
@@ -423,7 +435,7 @@ function mountViewer(){
   objectUrl=URL.createObjectURL(current);
   const kind=kindOf(current); zoom=100; angle=0; baseWidth=0;
   let node;
-  if(kind==='video'||kind==='audio'){ node=el(kind); node.controls=true; node.autoplay=kind==='audio'||embedded; node.playsInline=true; node.src=objectUrl; }
+  if(kind==='video'||kind==='audio'){ node=el(kind); node.controls=true; node.autoplay=kind==='audio'||embedded; node.playsInline=true; node.src=objectUrl; node.addEventListener('error',()=>useCopy(node,current),{once:true}); }
   else if(kind==='image'){ node=el('img'); node.src=objectUrl; node.alt=current.name; }
   else if(kind==='message'){ node=el('pre'); current.slice(0,100000).text().then(x=>node.textContent=x); }
   else { node=el('a','📁 '+current.name); node.href=objectUrl; node.download=current.name; }
@@ -433,6 +445,12 @@ function mountViewer(){
   $('rotateBtn').hidden=kind!=='video'&&kind!=='image';
   $('viewerZoom').textContent='100%';
   renderInfo();
+}
+// some phones hand over a file the player cannot read: play the copy kept in the browser instead
+async function useCopy(node,file){
+  const copy=await QU.keep(file).catch(()=>null);
+  if(!copy||copy===file||mounted!==file) return;
+  URL.revokeObjectURL(objectUrl); objectUrl=URL.createObjectURL(copy); node.src=objectUrl;
 }
 function renderInfo(){
   if(!current) return;
@@ -490,7 +508,6 @@ function renderQuality(){
 }
 
 /* ---------- header actions ---------- */
-function openTool(name){ closePanels(); editor.open(name); }
 function needFile(){ if(!current){ say(()=>t().selectFile); closePanels(); } return !!current; }
 
 /* ---------- progress and time ---------- */
@@ -616,6 +633,7 @@ function doDelete(){ if(needFile() && confirm(t().confirmDelete)){ closePanels()
 
 applyLang(currentLang);
 </script>
+<script src="/ui.js"></script>
 <script src="/upload-ui.js"></script>
 <script src="/embed.js"></script>
 <script src="/admin.js"></script>

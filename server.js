@@ -36,7 +36,7 @@ app.use((req, res, next) => {
   if (req.method === 'OPTIONS') return res.sendStatus(200);
   next();
 });
-app.use(['/api/upload', '/api/qaisypro', '/api/saas', '/sso'], rateLimit);
+app.use(['/api/upload', '/api/qaisypro', '/api/saas', '/api/file-download', '/sso'], rateLimit);
 
 const Bucket = process.env.R2_BUCKET;
 const MB = 1024 * 1024;
@@ -800,6 +800,24 @@ app.get('/admin-login', (_req, res) => res.sendFile('index.html', { root: 'publi
 for (const page of ['pricing', 'account', 'admin-subscribers']) {
   app.get(`/${page}`, (_req, res) => res.sendFile(`${page}.html`, { root: 'public' }));
 }
+
+// A browser ignores "download" on a link to another origin, so published files are passed
+// through here. Only objects under our own public folder can be asked for.
+app.get('/api/file-download', async (req, res) => {
+  try {
+    const url = new URL(String(req.query.url || ''));
+    if (!CDN_URL || !url.href.startsWith(new URL(`${CDN_URL}/qaisypro/`).href)) return res.sendStatus(404);
+    const file = await fetch(url, { redirect: 'error' });
+    if (!file.ok) return res.sendStatus(404);
+    const name = decodeURIComponent(url.pathname.split('/').pop()).replace(/^\d+-/, '');
+    res.attachment(name);
+    if (file.headers.has('content-length')) res.setHeader('Content-Length', file.headers.get('content-length'));
+    await pipeline(Readable.fromWeb(file.body), res);
+  } catch (e) {
+    console.error('download', e.message);
+    if (res.headersSent) res.destroy(); else res.sendStatus(502);
+  }
+});
 
 app.get('/download/:fileName', async (req, res) => {
   const fileName = safeName(req.params.fileName);
