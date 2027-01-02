@@ -2,9 +2,10 @@
 <html lang="ar" dir="rtl">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>حسابي - TITAN</title>
 <link rel="stylesheet" href="/saas.css">
+<link rel="stylesheet" href="/account.css">
 </head>
 <body>
 <main>
@@ -29,75 +30,117 @@
   <p class="muted">ليس لديك مفتاح؟ <a href="/pricing">ابدأ مجاناً مع 5GB</a></p>
 </form>
 <div id="panel" hidden>
+  <nav class="tabbar" aria-label="أقسام اللوحة">
+    <a href="#home"><span>🏠</span>الرئيسية</a>
+    <a href="#upload"><span>⬆️</span>رفع</a>
+    <a href="#result"><span>✅</span>النتيجة</a>
+    <a href="#api"><span>🔑</span>API</a>
+    <a href="#account"><span>👤</span>حسابي</a>
+  </nav>
+  <p class="msg" id="note" role="alert"></p>
   <section class="card hot" id="warn" hidden role="status">
     <h2 id="warnTitle"></h2>
     <p id="warnText"></p>
     <div class="row" id="offers"></div>
   </section>
-  <section class="card">
-    <h2 id="plan"></h2>
-    <p class="muted" id="who"></p>
-    <div class="bar" role="progressbar" aria-label="استهلاك المساحة" aria-valuemin="0" aria-valuemax="100" id="bar"><div></div></div>
-    <p><bdi id="used" dir="ltr"></bdi> — المتبقي <bdi id="left" dir="ltr"></bdi></p>
-    <p class="muted">أقصى حجم للملف: <bdi id="maxFile" dir="ltr"></bdi></p>
-    <p id="state"></p>
-    <p id="linked" class="muted" hidden>✓ مرتبط بحساب GDNA</p>
-    <p><button type="button" class="ghost" id="link" hidden>ربط بحساب GDNA</button></p>
-    <div class="row"><a class="btn" href="/pricing" style="text-decoration:none">ترقية الباقة</a><button type="button" class="ghost" id="logout">خروج</button></div>
-  </section>
-  <section class="card">
-    <h2>رفع ملف</h2>
+
+  <div data-tab="home">
+    <section class="card">
+      <h2 id="plan"></h2>
+      <p class="muted" id="who"></p>
+      <div class="bar" role="progressbar" aria-label="استهلاك المساحة" aria-valuemin="0" aria-valuemax="100" id="bar"><div></div></div>
+      <div class="stats">
+        <p><small>المستعمل</small><bdi id="used" dir="ltr"></bdi></p>
+        <p><small>المتبقي</small><bdi id="left" dir="ltr"></bdi></p>
+        <p><small>أقصى حجم للملف</small><bdi id="maxFile" dir="ltr"></bdi></p>
+      </div>
+      <p id="state"></p>
+    </section>
+    <a class="btn wide" href="#upload">⬆️ رفع ملف</a>
+  </div>
+
+  <div data-tab="upload" hidden>
     <label class="drop" id="drop">
       <strong>اسحب الملف وأفلته هنا، أو اضغط للاختيار</strong><br>
       <span class="muted" id="dropHint"></span>
       <input type="file" id="fileInput" multiple accept=".mp4,.mov,.webm,.m4v,.mp3,.m4a,.wav,.jpg,.jpeg,.png,.webp,.pdf,.zip">
     </label>
-    <label for="quality">جودة الفيديو</label>
-    <select id="quality">
-      <option value="original">الأصلية (بدون معالجة)</option>
-      <option value="480p">480p</option>
-      <option value="720p">720p</option>
-      <option value="1080p">1080p</option>
-    </select>
-    <label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="highlights" style="width:auto"> ✨ Auto-Highlights</label>
-    <p class="muted">يكتشف صيحات الأهداف واللحظات الحاسمة تلقائيا من الصوت ويقصها في ثوان</p>
-    <select id="hlAspect" aria-label="مقاس المقاطع" hidden>
-      <option value="original">المقاس الأصلي</option>
-      <option value="9:16">9:16 للهاتف</option>
-    </select>
-    <p class="msg" id="upMsg" role="alert"></p>
-    <div id="jobs"></div>
-  </section>
-  <section class="card">
-    <h2>ملفاتك</h2>
+    <div id="picked" hidden>
+      <div id="viewerStage" dir="ltr"></div>
+      <p class="muted" id="pickedName" dir="auto"></p>
+      <div id="tools">
+        <label for="quality">جودة الفيديو</label>
+        <select id="quality">
+          <option value="original">الأصلية (بدون معالجة)</option>
+          <option value="480p">480p</option>
+          <option value="720p">720p</option>
+          <option value="1080p">1080p</option>
+        </select>
+        <div id="editor"></div>
+      </div>
+    </div>
+    <div class="actionbar">
+      <p class="msg" id="upMsg" role="alert"></p>
+      <div id="jobs"></div>
+      <div class="row" id="confirm" hidden>
+        <button type="button" id="publish">🚀 نشر</button>
+        <button type="button" class="ghost" id="discard">إلغاء</button>
+      </div>
+    </div>
+  </div>
+
+  <div data-tab="result" hidden>
+    <p class="muted">⚠️ هذه الملفات مؤقتة: تُحذف هي وروابطها نهائياً عند إغلاق الصفحة أو تسجيل الخروج. حمّل ما تريد الاحتفاظ به.</p>
     <p class="msg" id="fileMsg" role="alert"></p>
     <div id="files"></div>
-  </section>
-  <section class="card">
-    <h2>مفتاحك</h2>
-    <code id="masked"></code>
-    <p><button type="button" id="copyKey">نسخ المفتاح</button> <button type="button" id="makeKey" hidden>إنشاء مفتاح API</button></p>
-    <p class="muted">احتفظ به على خادمك فقط. لا تضعه في كود صفحة يراها الزوار.</p>
-  </section>
-  <section class="card">
-    <h2>API: رفع ملف</h2>
-    <pre id="curl"></pre>
-    <p><button type="button" class="ghost" data-copy="curl">نسخ الكود</button></p>
-  </section>
-  <section class="card">
-    <h2>Node.js (على الخادم)</h2>
-    <pre id="node"></pre>
-    <p><button type="button" class="ghost" data-copy="node">نسخ الكود</button></p>
-  </section>
-  <section class="card">
-    <h2>Embed: عرض الفيديو في موقعك</h2>
-    <pre id="embed"></pre>
-    <p><button type="button" class="ghost" data-copy="embed">نسخ الكود</button></p>
-  </section>
+    <a class="btn wide" href="#upload">➕ رفع ملف جديد</a>
+  </div>
+
+  <div data-tab="api" hidden>
+    <section class="card">
+      <h2>مفتاحك</h2>
+      <code id="masked"></code>
+      <p><button type="button" id="copyKey">نسخ المفتاح</button> <button type="button" id="makeKey" hidden>إنشاء مفتاح API</button></p>
+      <p class="msg" id="keyMsg" role="alert"></p>
+      <p class="muted">احتفظ به على خادمك فقط. لا تضعه في كود صفحة يراها الزوار.</p>
+    </section>
+    <section class="card">
+      <h2>API: رفع ملف</h2>
+      <pre id="curl"></pre>
+      <p><button type="button" class="ghost" data-copy="curl">نسخ الكود</button></p>
+    </section>
+    <section class="card">
+      <h2>Node.js (على الخادم)</h2>
+      <pre id="node"></pre>
+      <p><button type="button" class="ghost" data-copy="node">نسخ الكود</button></p>
+    </section>
+    <section class="card">
+      <h2>Embed: عرض الفيديو في موقعك</h2>
+      <pre id="embed"></pre>
+      <p><button type="button" class="ghost" data-copy="embed">نسخ الكود</button></p>
+    </section>
+  </div>
+
+  <div data-tab="account" hidden>
+    <section class="card">
+      <h2>حسابي</h2>
+      <p id="email" dir="ltr"></p>
+      <p id="linked" class="muted" hidden>✓ مرتبط بحساب GDNA</p>
+      <p><button type="button" class="ghost" id="link" hidden>ربط بحساب GDNA</button></p>
+      <p class="msg" id="accMsg" role="alert"></p>
+      <div class="row"><a class="btn" id="upgrade" href="/pricing" target="_blank">ترقية الباقة</a><button type="button" class="ghost" id="logout">خروج</button></div>
+    </section>
+    <section class="card" id="adminLinks" hidden>
+      <h2>أدوات المدير</h2>
+      <div class="row"><a class="btn" href="/admin-login" target="_blank">استوديو المدير</a><a class="btn" href="/admin-subscribers" target="_blank">المشتركون</a></div>
+    </section>
+  </div>
 </div>
 </main>
 <script src="/saas-common.js"></script>
 <script src="/upload-core.js"></script>
+<script src="/i18n.js"></script>
+<script src="/editor.js"></script>
 <script>
 // TITAN_KEY stays a variable in the copied code, so the key is not pasted into files by accident
 const snippets = {
@@ -109,6 +152,23 @@ for (const id of Object.keys(snippets)) $(id).textContent = snippets[id];
 for (const b of document.querySelectorAll('[data-copy]')) b.onclick = () => copy(b, snippets[b.dataset.copy]);
 
 let key, me;
+// editor.js (the studio's montage tools) expects these
+let current = null, currentUrls = null;
+const el = (tag, text) => { const n = document.createElement(tag); if (text) n.textContent = text; return n; };
+const t = () => ({ ...I18N.en, ...I18N.ar });
+const say = (msg) => { $('upMsg').textContent = typeof msg === 'function' ? msg() : msg; };
+const pickFile = () => $('fileInput').click();
+for (const n of document.querySelectorAll('#editor [data-i18n]')) n.textContent = t()[n.dataset.i18n];
+for (const n of document.querySelectorAll('#editor [data-i18n-ph]')) n.placeholder = t()[n.dataset.i18nPh];
+
+const TABS = ['home', 'upload', 'result', 'api', 'account'];
+function showTab() {
+  const name = TABS.includes(location.hash.slice(1)) ? location.hash.slice(1) : 'home';
+  for (const n of document.querySelectorAll('#panel > [data-tab]')) n.hidden = n.dataset.tab !== name;
+  for (const a of document.querySelectorAll('.tabbar a')) a.toggleAttribute('aria-current', a.hash === '#' + name);
+  window.scrollTo({ top: 0 });
+}
+window.addEventListener('hashchange', showTab);
 const jobs = new Map(); // this account's unfinished uploads
 const bearer = () => ({ authorization: 'Bearer ' + key });
 const labels = { running: 'جاري الرفع {p}%', done: 'تم الرفع', stopped: 'توقف الرفع' };
@@ -119,14 +179,16 @@ async function refresh() {
   me = await api('/api/saas/me', { headers: bearer() });
   const percent = Math.min(100, me.used_bytes / me.quota_bytes * 100);
   $('plan').textContent = me.unlimited ? 'المدير — صلاحيات غير محدودة' : `${me.planName} — ${me.price} € / شهرياً`;
-  $('who').textContent = me.email;
+  $('who').textContent = me.unlimited ? 'Admin / Unlimited' : '';
+  $('email').textContent = me.email;
+  $('adminLinks').hidden = !me.unlimited;
   $('bar').firstElementChild.style.width = percent + '%';
   $('bar').setAttribute('aria-valuenow', Math.round(percent));
   const limit = (n) => (me.unlimited ? '∞' : size(n));
   $('used').textContent = `${size(me.used_bytes)} / ${limit(me.quota_bytes)}`;
   $('left').textContent = limit(me.remaining_bytes);
   $('maxFile').textContent = limit(me.max_file_bytes);
-  document.querySelector('a[href="/pricing"].btn').hidden = me.unlimited;
+  $('upgrade').hidden = me.unlimited;
   $('state').textContent = 'حالة الاشتراك: ' + ({ active: 'نشط', expired: 'منتهي', inactive: 'موقوف' })[me.status]
     + (me.expires_at ? ` (${me.status === 'expired' ? 'انتهى' : 'ينتهي'} في ${me.expires_at.slice(0, 10)})` : '');
   $('linked').hidden = !me.gdna_linked;
@@ -147,29 +209,37 @@ async function warn(show) {
   $('warnText').textContent = `بقي لك ${size(me.remaining_bytes)}. اختر باقة أكبر إن أردت:`;
   $('offers').textContent = '';
   for (const p of plans.filter((p) => p.price && p.quota_bytes > me.quota_bytes)) {
-    const a = node($('offers'), 'a', `${p.price} € — ${size(p.quota_bytes)}`); a.className = 'btn'; a.href = `/pricing?plan=${p.id}`;
+    const a = node($('offers'), 'a', `${p.price} € — ${size(p.quota_bytes)}`); a.className = 'btn'; a.href = `/pricing?plan=${p.id}`; a.target = '_blank'; // leaving would delete the uploads
   }
-  if (!$('offers').children.length) $('warnText').textContent = `بقي لك ${size(me.remaining_bytes)}. احذف ملفات قديمة لتوفير المساحة.`;
+  if (!$('offers').children.length) $('warnText').textContent = `بقي لك ${size(me.remaining_bytes)}. احذف ملفاتاً من صفحة النتيجة أو رقِّ باقتك.`;
 }
 
+// Only what this tab uploaded. The server deletes it after the tab is closed or logs out.
+const visit = (sessionStorage.titan_visit ||= crypto.randomUUID());
+QU.visit = visit;
+const visitCall = (path, extra) => api(path, { method: 'POST', headers: { ...bearer(), 'content-type': 'application/json' }, body: JSON.stringify({ visit, ...extra }), keepalive: true });
+let shown = null; // ids on screen: redrawing would restart a playing video
+const kindOfUrl = (url) => (/\.(mp4|mov|webm|m4v)$/i.test(url) ? 'video' : /\.(mp3|m4a|wav)$/i.test(url) ? 'audio' : /\.(jpe?g|png|webp)$/i.test(url) ? 'img' : null);
 async function loadFiles() {
-  const { files } = await api('/api/saas/files', { headers: bearer() });
-  $('files').textContent = files.length ? '' : 'لم ترفع أي ملف بعد.';
+  const { files } = await visitCall('/api/saas/visit');
+  const ids = files.map((f) => f.id).join();
+  if (ids === shown) return;
+  shown = ids;
+  $('files').textContent = files.length ? '' : 'لا توجد ملفات الآن. ارفع ملفاً لتظهر نتيجته هنا.';
   for (const f of files) {
-    const item = node($('files'), 'div'); item.className = 'payment';
-    const link = node(item, 'a', fileName(f.url)); link.className = 'file'; link.href = f.url; link.target = '_blank'; link.rel = 'noopener'; link.dir = 'auto';
-    const info = node(item, 'p'); info.className = 'muted';
-    node(info, 'bdi', size(f.size_bytes)).dir = 'ltr'; info.append(' · '); node(info, 'bdi', f.created_at.slice(0, 10));
-    const row = node(item, 'div'); row.className = 'row';
-    const copyLink = button(row, 'نسخ الرابط', () => copy(copyLink, f.url));
-    const clip = /-highlight-(\d)\.mp4$/.exec(f.url);
-    if (clip) {
-      const video = node(item, 'video'); video.src = f.url; video.controls = true; video.preload = 'metadata'; video.playsInline = true;
-      video.style.cssText = 'width:100%;max-height:260px;background:#000';
-      item.insertBefore(video, row);
-      const share = button(row, 'مشاركة', () => (navigator.share ? navigator.share({ title: `Highlight ${clip[1]}`, url: f.url }).catch(() => {}) : copy(share, f.url)), true);
+    const item = node($('files'), 'section'); item.className = 'card';
+    const kind = kindOfUrl(f.url), name = fileName(f.url);
+    if (kind) {
+      const media = node(item, kind); media.className = 'media'; media.src = f.url;
+      if (kind === 'img') media.alt = name; else { media.controls = true; media.preload = 'metadata'; media.playsInline = true; }
     }
-    const drop = button(row, '🗑️ حذف من R2', async () => {
+    const link = node(item, 'a', name); link.className = 'file'; link.href = f.url; link.target = '_blank'; link.rel = 'noopener'; link.dir = 'auto';
+    const info = node(item, 'p', size(f.size_bytes)); info.className = 'muted'; info.dir = 'ltr';
+    const row = node(item, 'div'); row.className = 'actions';
+    const save = node(row, 'a', '⬇️ تحميل وحفظ'); save.className = 'btn'; save.href = '/api/file-download?url=' + encodeURIComponent(f.url); save.download = '';
+    const share = button(row, '🔗 مشاركة', () => (navigator.share ? navigator.share({ title: name, url: f.url }).catch(() => {}) : copy(share, f.url)), true);
+    const copyLink = button(row, '📋 نسخ الرابط', () => copy(copyLink, f.url), true);
+    const drop = button(row, '🗑️ حذف الآن', async () => {
       if (!confirm('حذف هذا الملف نهائياً؟ لن يعمل رابطه بعدها.')) return;
       drop.disabled = true; $('fileMsg').textContent = '';
       try { await api(`/api/saas/files/${f.id}/delete`, { method: 'POST', headers: bearer() }); await refresh(); await loadFiles(); }
@@ -177,6 +247,11 @@ async function loadFiles() {
     }, true);
   }
 }
+const alive = () => { if (me) loadFiles().catch(() => {}); };
+setInterval(alive, 30_000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) alive(); });
+window.addEventListener('pagehide', () => { if (me) visitCall('/api/saas/visit', { leaving: true }).catch(() => {}); });
+window.addEventListener('pageshow', (e) => { if (e.persisted) alive(); });
 
 function renderJobs() {
   $('jobs').textContent = '';
@@ -196,8 +271,10 @@ function renderJobs() {
 async function finished(j) {
   jobs.delete(j.id); renderJobs();
   await QU.remove(j.id);
-  if (j.result.qualityFailed) $('upMsg').textContent = 'تعذر ضغط الفيديو، فنُشر الأصلي.';
+  if (j.id === currentJob) clearPick();
+  $('fileMsg').textContent = j.result.qualityFailed ? 'تعذر ضغط الفيديو، فنُشر الأصلي.' : '';
   await refresh(); await loadFiles();
+  if (!jobs.size && !current) location.hash = 'result';
 }
 
 QU.onchange = (j) => {
@@ -218,36 +295,79 @@ async function cancel(id) {
   if (!confirm('إلغاء هذا الرفع؟')) return;
   await pause(id);
   jobs.delete(id); renderJobs();
+  if (id === currentJob) clearPick();
   await QU.remove(id);
   await authPost('/api/upload/cancel', { uploadId: id }).catch(() => {});
 }
 const authPost = (url, body) => api(url, { method: 'POST', headers: { ...bearer(), 'content-type': 'application/json' }, body: JSON.stringify(body) });
 
-async function add(f) {
-  const old = [...jobs.values()].find((j) => j.name === f.name && j.size === f.size && (!j.modified || j.modified === f.lastModified));
-  if (old) { await QU.saveFile(old.id, f); return old.status === 'uploading' ? null : resume(old.id); }
+async function add(f, edits) {
+  const old = !edits && [...jobs.values()].find((j) => j.name === f.name && j.size === f.size && !j.edits && (!j.modified || j.modified === f.lastModified));
+  if (old) { await QU.saveFile(old.id, f); if (old.status !== 'uploading') await resume(old.id); return old.id; }
   const paid = me.plan !== 'starter';
   if (f.size > me.max_file_bytes) throw new Error(`${f.name}: أكبر من حد باقتك (${size(me.max_file_bytes)})`);
   if (f.size > me.remaining_bytes) await warn(true);
   if (f.size > me.remaining_bytes) throw new Error(`${f.name}: المساحة المتبقية لا تكفي`);
   if (!paid && /\.zip$/i.test(f.name)) throw new Error('فك ضغط ZIP للباقات المدفوعة فقط');
-  const edits = $('highlights').checked && /\.(mp4|mov|webm|m4v)$/i.test(f.name) ? { highlights: true, aspect: $('hlAspect').value } : null;
   const j = await QU.create(f, labels, $('quality').value, edits, me.email);
   jobs.set(j.id, j); renderJobs();
   QU.run(j.id);
+  return j.id;
 }
-async function addAll(list) {
+
+// picking only shows the file and its tools; nothing is sent before "نشر"
+let picked = [], currentJob = null, previewUrl = '';
+function clearPick() {
+  editor.unmount();
+  if (previewUrl) URL.revokeObjectURL(previewUrl);
+  picked = []; current = currentJob = null; previewUrl = '';
+  $('viewerStage').textContent = '';
+  $('picked').hidden = $('confirm').hidden = true;
+  $('drop').hidden = false;
+}
+function pick(list) {
+  if (!list.length || $('publish').disabled) return;
+  clearPick();
   $('upMsg').textContent = '';
-  for (const f of list) {
-    try { await add(f); } catch (e) { $('upMsg').textContent = e.unreadable ? `${f.name}: تعذرت قراءة الملف من الهاتف. احفظه في الهاتف ثم اختره من جديد` : e.message === 'File type not allowed' ? `${f.name}: نوع الملف غير مسموح` : e.message; }
+  picked = list; current = list[0];
+  $('picked').hidden = $('confirm').hidden = false;
+  $('drop').hidden = true;
+  $('tools').hidden = false;
+  $('pickedName').textContent = list.map((f) => f.name).join('، ');
+  previewUrl = URL.createObjectURL(current);
+  const kind = kindOfUrl(current.name);
+  if (kind) {
+    const media = el(kind); media.src = previewUrl;
+    if (kind !== 'img') { media.controls = true; media.playsInline = true; media.preload = 'metadata'; }
+    if (kind === 'video' && list.length === 1) editor.mount(media, current);
+    else $('viewerStage').append(media);
   }
+  $('viewerStage').hidden = !kind;
+  $('editor').hidden = !(kind === 'video' && list.length === 1); // edits apply to one video at a time
+  QU.keep(current).catch(() => { $('upMsg').textContent = 'تعذرت قراءة الملف من الهاتف. احفظه في الهاتف ثم اختره من جديد'; });
 }
-$('highlights').onchange = () => { $('hlAspect').hidden = !$('highlights').checked; };
+async function publish() {
+  $('publish').disabled = true; $('upMsg').textContent = '';
+  const failed = [];
+  for (const f of picked) {
+    try {
+      const edits = picked.length === 1 ? await editor.edits(f) : null;
+      currentJob = await add(f, edits);
+    } catch (e) { failed.push(e.unreadable ? `${f.name}: تعذرت قراءة الملف من الهاتف` : e.message === 'File type not allowed' ? `${f.name}: نوع الملف غير مسموح` : e.message); }
+  }
+  $('publish').disabled = false;
+  $('upMsg').textContent = failed.join(' · ');
+  if (failed.length === picked.length) return;
+  $('confirm').hidden = true; $('tools').hidden = true;
+  $('drop').hidden = false; // more files can join while this one is sent
+}
+$('publish').onclick = publish;
+$('discard').onclick = () => { clearPick(); $('upMsg').textContent = ''; };
 $('fileInput').onclick = () => { $('fileInput').value = ''; };
-$('fileInput').onchange = () => addAll([...$('fileInput').files]);
+$('fileInput').onchange = () => pick([...$('fileInput').files]);
 for (const type of ['dragenter', 'dragover']) $('drop').addEventListener(type, (e) => { e.preventDefault(); $('drop').classList.add('over'); });
 for (const type of ['dragleave', 'drop']) $('drop').addEventListener(type, (e) => { e.preventDefault(); $('drop').classList.remove('over'); });
-$('drop').addEventListener('drop', (e) => addAll([...e.dataTransfer.files]));
+$('drop').addEventListener('drop', (e) => pick([...e.dataTransfer.files]));
 // a file dropped next to the box must not replace the page
 for (const type of ['dragover', 'drop']) window.addEventListener(type, (e) => e.preventDefault());
 
@@ -302,14 +422,14 @@ $('makeKey').onclick = async () => {
     const { api_key } = await api('/api/saas/key', { method: 'POST', headers: bearer() });
     showKey(api_key); $('masked').textContent = api_key;
     rememberKey(api_key); $('keyBox').scrollIntoView({ behavior: 'smooth' });
-  } catch (err) { $('fileMsg').textContent = err.message; }
+  } catch (err) { $('keyMsg').textContent = err.message; }
 };
 const toGdna = async (headers, out) => {
   try { location.href = (await api('/api/saas/gdna/start', { method: 'POST', headers })).url; }
   catch (err) { $(out).textContent = err.message; }
 };
 $('gdna').onclick = () => toGdna({}, 'loginMsg');
-$('link').onclick = () => toGdna(bearer(), 'fileMsg');
+$('link').onclick = () => toGdna(bearer(), 'accMsg');
 
 async function load(value) {
   key = value;
@@ -320,7 +440,8 @@ async function load(value) {
   showKey(key);
   $('login').hidden = true; $('panel').hidden = false;
   drawKeyBox();
-  await Promise.all([loadFiles(), restore()]).catch((e) => { $('fileMsg').textContent = e.message; });
+  showTab();
+  await Promise.all([loadFiles(), restore()]).catch((e) => { $('note').textContent = e.message; });
 }
 $('login').onsubmit = async (e) => {
   e.preventDefault();
@@ -338,12 +459,15 @@ $('login').onsubmit = async (e) => {
 };
 $('logout').onclick = async () => {
   for (const id of jobs.keys()) QU.stopEverywhere(id); // kept in this browser; they continue at the next login
+  // the session must still be valid here; if this fails the files expire by themselves
+  await visitCall('/api/saas/visit/end').catch(() => {});
+  me = null;
   await api('/api/saas/gdna/logout', { method: 'POST', headers: bearer() }).catch(() => {});
   localStorage.removeItem('titan_key'); sessionStorage.removeItem('titan_key'); location.reload();
 };
 // what the GDNA sign-in came back with; it travels after "#" so servers never log it
 const back = new URLSearchParams(location.hash.slice(1));
-if (location.hash) history.replaceState(null, '', location.pathname);
+if (location.hash && !TABS.includes(location.hash.slice(1))) history.replaceState(null, '', location.pathname);
 if (back.get('session')) sessionStorage.setItem('titan_key', back.get('session'));
 const notes = {
   none: 'سجل الدخول في gdnaarena.app أولاً، ثم اضغط الزر مرة أخرى.',
@@ -356,7 +480,7 @@ $('loginMsg').textContent = note;
 // pricing.html and the GDNA sign-in hand a new key over in sessionStorage, so that one comes first
 rememberKey(sessionStorage.getItem('titan_key')); // from /pricing or the home page; load() removes it
 const saved = sessionStorage.getItem('titan_key') || localStorage.getItem('titan_key');
-if (saved) load(saved).then(() => { $('fileMsg').textContent = note; }).catch((err) => {
+if (saved) load(saved).then(() => { $('note').textContent = note; }).catch((err) => {
   if (err.status === 401) localStorage.removeItem('titan_key');
   $('loginMsg').textContent = err.message;
 });

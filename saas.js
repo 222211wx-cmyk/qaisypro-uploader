@@ -66,6 +66,9 @@ const SCHEMA = `
     created_at TIMESTAMP NOT NULL DEFAULT NOW()
   );
   CREATE INDEX IF NOT EXISTS titan_files_owner ON titan.files (subscriber_id, id DESC);
+  -- set for uploads made on /account: they are deleted once that visit ends. NULL stays for good.
+  ALTER TABLE titan.files ADD COLUMN IF NOT EXISTS visit TEXT;
+  ALTER TABLE titan.files ADD COLUMN IF NOT EXISTS expires_at TIMESTAMP;
   -- tables made before the current plans: the code validates plan names now
   ALTER TABLE ${TABLE} DROP CONSTRAINT IF EXISTS titan_subscribers_plan_check;
   ALTER TABLE titan.titan_payments DROP CONSTRAINT IF EXISTS titan_payments_plan_check;

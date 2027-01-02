@@ -100,7 +100,7 @@
   }
 
   // owner and token are set by /account. Jobs with an owner are left alone everywhere else.
-  const api = { CHUNK, closing: false, onchange: null, owner: null, token: null };
+  const api = { CHUNK, closing: false, onchange: null, owner: null, token: null, visit: null };
   const mine = (j) => !j.owner || j.owner === api.owner;
 
   async function set(id, change) {
@@ -255,7 +255,7 @@
           if (!active(await get(id))) return;
           const r = await call('/api/upload/finish', {
             method: 'POST', headers: { 'content-type': 'application/json', ...await auth(id) },
-            body: JSON.stringify({ uploadId: id, total: j.total, size: j.size, fileName: j.name, quality: j.quality, edits: j.edits, async: true }),
+            body: JSON.stringify({ uploadId: id, total: j.total, size: j.size, fileName: j.name, quality: j.quality, edits: j.edits, async: true, ...(api.visit ? { visit: api.visit } : {}) }),
           }, signal);
           if (r.incomplete) break; // send what the server is missing
           if (!r.processing) return await complete(id, r);

@@ -15,7 +15,7 @@ import unzipper from 'unzipper';
 import { CORS_ORIGINS, PERMIT_TYPES, rateLimit, requireApiKey, requireUploader, claimUpload, adminRoutes, hasSession } from './auth.js';
 import { paymentRoutes } from './payments.js';
 import { gdnaRoutes } from './gdna.js';
-import { fileRoutes, recordFiles, subscriberOf } from './files.js';
+import { fileRoutes, recordFiles, subscriberOf, cleanVisit } from './files.js';
 import { loudness, findPeaks, windowAround } from './highlights.js';
 import { PLANS, UPGRADE_URL, SaasError, paymentRequired, assertCanUpload, charge, refund, registerFree, activate, describe, findById, usageOf } from './saas.js';
 import { S3Client, PutObjectCommand, CreateMultipartUploadCommand, UploadPartCommand, CompleteMultipartUploadCommand, AbortMultipartUploadCommand, DeleteObjectCommand } from '@aws-sdk/client-s3';
@@ -279,13 +279,13 @@ function fromParts(files) {
 }
 
 // a subscriber pays for what actually lands in R2
-async function uploadFile(stamp, name, source, subscriber) {
+async function uploadFile(stamp, name, source, subscriber, visit) {
   const bytes = source.size;
   const entry = fileEntry(stamp, name, bytes);
   if (subscriber) await charge(subscriber.id, bytes);
   try {
-    await titanUpload(entry.key, source.open(), subscriber);
-    if (subscriber) await recordFiles(subscriber.id, [entry]);
+    await titanUpload(entry.key, source.open(), subscriber, visit);
+    if (subscriber) await recordFiles(subscriber.id, [entry], visit);
   } catch (e) {
     if (subscriber) { await dropObject(entry.key); await refund(subscriber.id, bytes); }
     throw e;
@@ -295,7 +295,7 @@ async function uploadFile(stamp, name, source, subscriber) {
 
 // Auto-Highlights: up to three clips around the loudest jumps in the sound. One clip at a
 // time is cut, sent to R2 and removed, so only one is ever on the disk.
-async function publishHighlights({ input, output, side, edits, priority, precheck, cwd, stamp, name, subscriber }) {
+async function publishHighlights({ input, output, side, edits, priority, precheck, cwd, stamp, name, subscriber, visit }) {
   const { from, to, peaks } = await queued(priority, async () => {
     precheck();
     const info = await probe(input, cwd);
@@ -316,12 +316,12 @@ async function publishHighlights({ input, output, side, edits, priority, prechec
       const source = fromFile(output);
       const entry = fileEntry(stamp, clip, source.size);
       if (subscriber) { await charge(subscriber.id, source.size); charged += source.size; }
-      await titanUpload(entry.key, source.open(), subscriber);
+      await titanUpload(entry.key, source.open(), subscriber, visit);
       fs.rmSync(output, { force: true });
       published.push(entry);
       names.push(clip);
     }
-    if (subscriber) await recordFiles(subscriber.id, published);
+    if (subscriber) await recordFiles(subscriber.id, published, visit);
   } catch (e) {
     // all or nothing
     await Promise.all(published.map((p) => dropObject(p.key)));
@@ -332,8 +332,9 @@ async function publishHighlights({ input, output, side, edits, priority, prechec
   return names;
 }
 
-async function titanUpload(Key, stream, subscriber) {
-  const CacheControl = subscriber ? 'public, max-age=3600' : 'public, max-age=31536000, immutable';
+async function titanUpload(Key, stream, subscriber, visit) {
+  // a file that will be deleted must not live on in caches
+  const CacheControl = visit ? 'public, max-age=60' : subscriber ? 'public, max-age=3600' : 'public, max-age=31536000, immutable';
   const { UploadId } = await s3.send(new CreateMultipartUploadCommand({ Bucket, Key, ContentType: typeOf(Key), CacheControl }));
   try {
     const parts = [];
@@ -364,7 +365,7 @@ async function titanUpload(Key, stream, subscriber) {
 
 // Every entry is checked before anything is uploaded; the byte count is then
 // enforced on the real data, because a ZIP can lie about its sizes.
-async function publishZip(source, stamp, subscriber) {
+async function publishZip(source, stamp, subscriber, visit) {
   const zip = await unzipper.Open.custom({ size: async () => source.size, stream: source.open }).catch(() => { throw new UserError(415, 'Invalid ZIP file'); });
   const entries = [];
   let declared = 0;
@@ -393,10 +394,10 @@ async function publishZip(source, stamp, subscriber) {
           size += c.length;
           yield c;
         }
-      })(), subscriber);
+      })(), subscriber, visit);
       published.push(fileEntry(stamp, n, size));
     }
-    if (subscriber) await recordFiles(subscriber.id, published);
+    if (subscriber) await recordFiles(subscriber.id, published, visit);
   } catch (err) {
     // all or nothing
     await Promise.all(published.map((p) => dropObject(p.key)));
@@ -592,7 +593,8 @@ app.get(['/api/upload/status/:uploadId', '/api/upload/status'], requireUploader,
   }
 });
 
-async function publish(dir, subscriber, { teamLink = 'hassania', fileName = 'clip.mp4', icon = 'video', signalMap = {}, quality, edits: rawEdits }) {
+async function publish(dir, subscriber, { teamLink = 'hassania', fileName = 'clip.mp4', icon = 'video', signalMap = {}, quality, edits: rawEdits, visit: rawVisit }) {
+  const visit = subscriber ? cleanVisit(rawVisit) : null;
   let name = safeName(fileName) || 'file';
   const stamp = Date.now();
   const finalPath = path.join(incomingDir, `${stamp}-${path.basename(dir)}`);
@@ -603,7 +605,7 @@ async function publish(dir, subscriber, { teamLink = 'hassania', fileName = 'cli
     const uploaded = [];
     let qualityFailed = false;
     if (name.toLowerCase().endsWith('.zip')) {
-      uploaded.push(...await publishZip(original, stamp, subscriber));
+      uploaded.push(...await publishZip(original, stamp, subscriber, visit));
     } else {
       let source = original;
       let side = SIDES[quality];
@@ -624,7 +626,7 @@ async function publish(dir, subscriber, { teamLink = 'hassania', fileName = 'cli
         uploaded.push(...await publishHighlights({
           input: `concat:${chunks.join('|')}`, output: `${finalPath}.mp4`, side: side || 4320, edits,
           priority: subscriber ? PLANS[subscriber.plan].priority : 1,
-          precheck: () => assertRoom(dir, original.size, original.size, true), cwd: dir, stamp, name, subscriber,
+          precheck: () => assertRoom(dir, original.size, original.size, true), cwd: dir, stamp, name, subscriber, visit,
         }));
       } else if ((side || edits) && typeOf(name).startsWith('video/')) {
         try {
@@ -643,7 +645,7 @@ async function publish(dir, subscriber, { teamLink = 'hassania', fileName = 'cli
         }
       }
       if (!edits?.highlights) {
-        await uploadFile(stamp, name, source, subscriber);
+        await uploadFile(stamp, name, source, subscriber, visit);
         uploaded.push(name);
       }
     }
