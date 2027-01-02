@@ -8,19 +8,19 @@
 
   const TEXT = {
     en: {
-      signTitle: 'Your free key', signLead: '5 GB free, up to 500 MB per file. No card needed.', email: 'Your e-mail', create: 'Create my key', creating: 'Creating…',
+      signTitle: 'Your free key', signLead: '10 MB free, up to 10 MB per file. No card needed.', email: 'Your e-mail', create: 'Create my key', creating: 'Creating…',
       made: 'Key created and activated ✓', active: 'Your key is active on this device ✓', keyOnce: 'Copy it now and keep it safe.', signedIn: 'You are signed in. Manage your key from My Account.',
       copy: 'Copy key', copied: 'Key copied ✓', send: 'Publish my file now', choose: 'Choose a file', haveKey: 'I already have a key', exists: 'This e-mail already has an account. Sign in with your key.', invalid: 'Invalid e-mail.',
       tooBig: 'This file is larger than your plan allows.', full: 'Not enough space left in your plan.', zip: 'ZIP needs a paid plan.', close: 'Close',
     },
     fr: {
-      signTitle: 'Votre clé gratuite', signLead: '5 Go gratuits, jusqu’à 500 Mo par fichier. Sans carte.', email: 'Votre e-mail', create: 'Créer ma clé', creating: 'Création…',
+      signTitle: 'Votre clé gratuite', signLead: '10 Mo gratuits, jusqu’à 10 Mo par fichier. Sans carte.', email: 'Votre e-mail', create: 'Créer ma clé', creating: 'Création…',
       made: 'Clé créée et activée ✓', active: 'Votre clé est active sur cet appareil ✓', keyOnce: 'Copiez-la maintenant et gardez-la.', signedIn: 'Vous êtes connecté. Gérez votre clé depuis Mon compte.',
       copy: 'Copier la clé', copied: 'Clé copiée ✓', send: 'Publier mon fichier', choose: 'Choisir un fichier', haveKey: 'J’ai déjà une clé', exists: 'Cet e-mail a déjà un compte. Connectez-vous avec votre clé.', invalid: 'E-mail invalide.',
       tooBig: 'Ce fichier dépasse la limite de votre offre.', full: 'Espace insuffisant dans votre offre.', zip: 'Le ZIP nécessite une offre payante.', close: 'Fermer',
     },
     ar: {
-      signTitle: 'مفتاحك المجاني', signLead: '5GB مجاناً، حتى 500MB للملف. دون بطاقة.', email: 'بريدك الإلكتروني', create: 'توليد المفتاح', creating: 'جاري التوليد…',
+      signTitle: 'مفتاحك المجاني', signLead: '10MB مجاناً، حتى 10MB للملف. دون بطاقة.', email: 'بريدك الإلكتروني', create: 'توليد المفتاح', creating: 'جاري التوليد…',
       made: 'تم توليد المفتاح وتفعيله ✓', active: 'مفتاحك مفعّل على هذا الجهاز ✓', keyOnce: 'انسخه الآن واحتفظ به.', signedIn: 'أنت مسجل الدخول. تدير مفتاحك من «حسابي».',
       copy: 'نسخ المفتاح', copied: 'تم نسخ المفتاح ✓', send: 'انشر ملفي الآن', choose: 'اختر ملفا', haveKey: 'لدي مفتاح', exists: 'هذا البريد له حساب. ادخل بمفتاحك.', invalid: 'البريد الإلكتروني غير صحيح.',
       tooBig: 'الملف أكبر من حد باقتك.', full: 'المساحة المتبقية في باقتك لا تكفي.', zip: 'ZIP للباقات المدفوعة.', close: 'إغلاق',
