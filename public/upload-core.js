@@ -6,7 +6,7 @@
   const chunkOf = (j) => j.chunk || CHUNK; // jobs saved before have no size of their own
   const CHUNK_TIMEOUT = 14 * 60 * 1000; // a slow phone line (3 KB/s) needs over 10 minutes for one chunk
   const inSW = typeof window === 'undefined';
-  const MAX_FILE = 1000 * CHUNK; // same limits as server.js
+  const MAX_FILE = 1500 * CHUNK; // same limits as server.js
   const TYPES = /\.(mp4|mov|webm|m4v|mp3|m4a|wav|jpe?g|png|webp|pdf|zip)$/i;
   const memory = new Map(); // files that did not fit in IndexedDB
   const running = new Map(); // id -> AbortController
@@ -124,7 +124,7 @@
 
   async function create(f, labels, quality = 'original', edits = null, owner = null) {
     if (!TYPES.test(f.name)) throw new Error('File type not allowed');
-    if (f.size > MAX_FILE) throw new Error('File too large (max 2 GB)');
+    if (f.size > MAX_FILE) throw new Error('File too large (max 3,000 MB)');
     await keep(f); // an unreadable file must not leave a half-made job behind
     const chunk = Math.min(CHUNK, Math.max(SMALL, Math.ceil(f.size / 1000))); // at most 1000 pieces
     const job = {

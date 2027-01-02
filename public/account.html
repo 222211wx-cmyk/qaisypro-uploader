@@ -27,7 +27,7 @@
   <button>دخول</button>
   <button type="button" class="ghost" id="gdna">الدخول بحساب GDNA</button>
   <p class="msg" id="loginMsg" role="alert"></p>
-  <p class="muted">ليس لديك مفتاح؟ <a href="/pricing">ابدأ مجاناً مع 5GB</a></p>
+  <p class="muted">ليس لديك مفتاح؟ <a href="/pricing">ابدأ مجاناً مع <bdi dir="ltr">1,024 MB</bdi></a></p>
 </form>
 <div id="panel" hidden>
   <nav class="tabbar" aria-label="أقسام اللوحة">
@@ -48,10 +48,10 @@
     <section class="card">
       <h2 id="plan"></h2>
       <p class="muted" id="who"></p>
-      <div class="bar" role="progressbar" aria-label="استهلاك المساحة" aria-valuemin="0" aria-valuemax="100" id="bar"><div></div></div>
+      <p class="space"><small>المساحة المتبقية</small><bdi id="left" dir="ltr"></bdi><span>من أصل <bdi id="total" dir="ltr"></bdi></span></p>
+      <div class="bar space-bar" role="progressbar" aria-label="المساحة المتبقية" aria-valuemin="0" aria-valuemax="100" id="bar"><div></div></div>
       <div class="stats">
         <p><small>المستعمل</small><bdi id="used" dir="ltr"></bdi></p>
-        <p><small>المتبقي</small><bdi id="left" dir="ltr"></bdi></p>
         <p><small>أقصى حجم للملف</small><bdi id="maxFile" dir="ltr"></bdi></p>
       </div>
       <p id="state"></p>
@@ -177,16 +177,18 @@ const button = (parent, text, onclick, ghost) => { const b = node(parent, 'butto
 
 async function refresh() {
   me = await api('/api/saas/me', { headers: bearer() });
-  const percent = Math.min(100, me.used_bytes / me.quota_bytes * 100);
+  // the bar is the space still free: it shrinks with every upload
+  const percent = me.unlimited ? 100 : Math.min(100, me.remaining_bytes / me.quota_bytes * 100);
   $('plan').textContent = me.unlimited ? 'المدير — صلاحيات غير محدودة' : `${me.planName} — ${me.price} € / شهرياً`;
   $('who').textContent = me.unlimited ? 'Admin / Unlimited' : '';
   $('email').textContent = me.email;
   $('adminLinks').hidden = !me.unlimited;
   $('bar').firstElementChild.style.width = percent + '%';
   $('bar').setAttribute('aria-valuenow', Math.round(percent));
-  const limit = (n) => (me.unlimited ? '∞' : size(n));
-  $('used').textContent = `${size(me.used_bytes)} / ${limit(me.quota_bytes)}`;
-  $('left').textContent = limit(me.remaining_bytes);
+  const limit = (n, round) => (me.unlimited ? '∞' : size(n, round));
+  $('used').textContent = size(me.used_bytes);
+  $('left').textContent = limit(me.remaining_bytes, Math.floor);
+  $('total').textContent = limit(me.quota_bytes);
   $('maxFile').textContent = limit(me.max_file_bytes);
   $('upgrade').hidden = me.unlimited;
   $('state').textContent = 'حالة الاشتراك: ' + ({ active: 'نشط', expired: 'منتهي', inactive: 'موقوف' })[me.status]
@@ -206,12 +208,12 @@ async function warn(show) {
   if (!show) return;
   plans ||= (await api('/api/saas/plans')).plans;
   $('warnTitle').textContent = me.remaining_bytes === 0 ? 'امتلأت مساحتك' : me.warning ? `استعملت ${me.percent}% من مساحتك` : 'المساحة المتبقية لا تكفي';
-  $('warnText').textContent = `بقي لك ${size(me.remaining_bytes)}. اختر باقة أكبر إن أردت:`;
+  $('warnText').textContent = `بقي لك ${size(me.remaining_bytes, Math.floor)}. اختر باقة أكبر إن أردت:`;
   $('offers').textContent = '';
   for (const p of plans.filter((p) => p.price && p.quota_bytes > me.quota_bytes)) {
     const a = node($('offers'), 'a', `${p.price} € — ${size(p.quota_bytes)}`); a.className = 'btn'; a.href = `/pricing?plan=${p.id}`; a.target = '_blank'; // leaving would delete the uploads
   }
-  if (!$('offers').children.length) $('warnText').textContent = `بقي لك ${size(me.remaining_bytes)}. احذف ملفاتاً من صفحة النتيجة أو رقِّ باقتك.`;
+  if (!$('offers').children.length) $('warnText').textContent = `بقي لك ${size(me.remaining_bytes, Math.floor)}. احذف ملفاتاً من صفحة النتيجة أو رقِّ باقتك.`;
 }
 
 // Only what this tab uploaded. The server deletes it after the tab is closed or logs out.

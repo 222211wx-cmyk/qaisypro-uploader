@@ -12,7 +12,12 @@ main>nav{margin-bottom:12px}
   main:has(#panel:not([hidden])){padding-bottom:48px}
 }
 a.btn.wide{margin-top:16px}
-.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.space{display:flex;flex-direction:column;align-items:center;margin:8px 0 0;color:var(--muted)}
+.space bdi{color:var(--gold);font-size:34px;font-weight:bold;font-variant-numeric:tabular-nums}
+.space span bdi{color:var(--text);font-size:inherit}
+.space-bar{height:22px}
+.space-bar div{transition:width .6s}
+.stats{display:grid;grid-template-columns:repeat(2,1fr);gap:8px}
 .stats p{display:flex;flex-direction:column;margin:0;padding:10px;border:1px solid var(--line);border-radius:12px;text-align:center}
 .stats small{color:var(--muted);font-size:11px}
 

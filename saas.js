@@ -4,14 +4,16 @@
 import crypto from 'crypto';
 import pg from 'pg';
 
-const MB = 1024 * 1024, GB = 1024 * MB;
+const MB = 1024 * 1024;
+// Far past anything the disk or R2 would take, so the owner's account never runs out.
+export const UNLIMITED = 1024 ** 5;
 // price is in euros per 30 days; usdc is what a crypto payer sends for it
 export const PLANS = {
-  starter: { name: 'Free', price: 0, usdc: 0, quota: 5 * GB, maxFile: 500 * MB, paidFeatures: false, priority: 0 },
-  basic: { name: 'Basic', price: 5, usdc: 6, quota: 50 * GB, maxFile: 2000 * MB, paidFeatures: true, priority: 0 },
-  pro: { name: 'Creator Pro', price: 10, usdc: 12, quota: 150 * GB, maxFile: 2000 * MB, paidFeatures: true, priority: 0 },
-  business: { name: 'API Business', price: 20, usdc: 23, quota: 500 * GB, maxFile: 2000 * MB, paidFeatures: true, priority: 1 },
-  max: { name: 'Max', price: 30, usdc: 35, quota: 1024 * GB, maxFile: 2000 * MB, paidFeatures: true, priority: 1 },
+  starter: { name: 'Free', price: 0, usdc: 0, quota: 1024 * MB, maxFile: 500 * MB, paidFeatures: false, priority: 0 },
+  basic: { name: 'Basic', price: 5, usdc: 6, quota: 11264 * MB, maxFile: 3000 * MB, paidFeatures: true, priority: 0 },
+  pro: { name: 'Creator Pro', price: 10, usdc: 12, quota: 25600 * MB, maxFile: 3000 * MB, paidFeatures: true, priority: 0 },
+  business: { name: 'API Business', price: 20, usdc: 23, quota: 51200 * MB, maxFile: 3000 * MB, paidFeatures: true, priority: 1 },
+  max: { name: 'Max', price: 30, usdc: 35, quota: 76800 * MB, maxFile: 3000 * MB, paidFeatures: true, priority: 1 },
 };
 export const PAID = Object.keys(PLANS).filter((id) => PLANS[id].price);
 // the subscriber is warned from this share of the space on
@@ -72,8 +74,9 @@ const SCHEMA = `
   -- tables made before the current plans: the code validates plan names now
   ALTER TABLE ${TABLE} DROP CONSTRAINT IF EXISTS titan_subscribers_plan_check;
   ALTER TABLE titan.titan_payments DROP CONSTRAINT IF EXISTS titan_payments_plan_check;
-  UPDATE ${TABLE} SET quota_bytes = ${PLANS.starter.quota}, max_file_bytes = ${PLANS.starter.maxFile}
-    WHERE plan = 'starter' AND quota_bytes < ${PLANS.starter.quota};
+  -- existing accounts follow the current sizes of their plan; the owner's unlimited account is left alone
+  ${Object.entries(PLANS).map(([id, p]) => `UPDATE ${TABLE} SET quota_bytes = ${p.quota}, max_file_bytes = ${p.maxFile}
+    WHERE plan = '${id}' AND quota_bytes < ${UNLIMITED} AND (quota_bytes <> ${p.quota} OR max_file_bytes <> ${p.maxFile});`).join('\n  ')}
   ALTER TABLE ${TABLE} ADD COLUMN IF NOT EXISTS gdna_id INTEGER UNIQUE;
   CREATE TABLE IF NOT EXISTS titan.titan_sessions (
     token_hash TEXT PRIMARY KEY,
@@ -172,9 +175,6 @@ export async function insert(email, key, q = query) {
   return subscriber((await q(`INSERT INTO ${TABLE} (email, api_key, quota_bytes, max_file_bytes)
     VALUES ($1, $2, $3, $4) RETURNING ${COLUMNS}`, [email, hashKey(key), quota, maxFile]))[0]);
 }
-
-// Far past anything the disk or R2 would take, so the owner's account never runs out.
-export const UNLIMITED = 1024 ** 5;
 
 /**
  * The owner's own account, for a login that already proved an owner key. E-mails are not verified,
