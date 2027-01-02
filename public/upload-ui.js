@@ -5,6 +5,8 @@ const live = new Set(); // uploads running now (here, in the service worker or i
 const cutHere = new Set(); // started in this visit: retried by the page when the connection returns
 let focusId = null, repickId = null;
 const BACKUP = 'qaisy-upload:';
+// the admin's jobs have no owner; a subscriber's are handled only while signed in as that subscriber
+const ours = (j) => !j.owner || j.owner === QU.owner;
 
 const labels = () => ({ running: t().upNotify, done: t().upNotifyDone, stopped: t().upNotifyStopped });
 const fill = (text, j) => text.replace('{name}', j.name).replace('{p}', QU.percent(j));
@@ -15,7 +17,7 @@ const swReady = () => (navigator.serviceWorker ? Promise.race([navigator.service
 // second copy of the progress in localStorage, in case IndexedDB is cleared
 function backup(j) {
   store.set(BACKUP + j.id, JSON.stringify({ uploadId: j.id, fileName: j.name, size: j.size, chunkIndex: j.done.length, total: j.total, chunk: j.chunk, modified: j.modified,
-    type: j.type, quality: j.quality, edits: j.edits, sig: j.sig }));
+    type: j.type, quality: j.quality, edits: j.edits, sig: j.sig, owner: j.owner }));
 }
 const dropBackup = (id) => { try { localStorage.removeItem(BACKUP + id); } catch {} };
 
@@ -34,15 +36,17 @@ function finished(j) {
     store.set('qaisypro-projects', JSON.stringify([{ name: j.name, urls, date: new Date().toISOString() }, ...projects()].slice(0, 100)));
   }
   if (current && sameFile(j, current) && (j.sig || '') === editor.signature(current)) currentUrls = urls;
-  showResult(urls.map(linkRow));
+  if (embedded) showResult(urls.map(linkRow));
+  else showFinal(j.name, urls);
   say(() => (j.result.qualityFailed ? t().qFailed + ' ' : '') + t().uploaded + j.result.uploaded.join(', '));
   setProgress(100); arena('done');
-  $('resultBox').scrollIntoView({ block: 'center' });
+  if (embedded) $('resultBox').scrollIntoView({ block: 'center' });
+  else window.scrollTo({ top: 0 });
   notifyParentPlatform(j);
 }
 
 QU.onchange = (j) => {
-  if (j.owner) return; // a subscriber's upload, handled on /account
+  if (!ours(j)) return;
   if (j.status === 'done') {
     if (!jobs.has(j.id)) return;
     jobs.delete(j.id); live.delete(j.id); dropBackup(j.id);
@@ -97,6 +101,7 @@ function renderJobs() {
     main.textContent = on ? t().upPause : found ? t().upResumeBtn : t().upPlay;
     const bg = card.querySelector('.job-bg');
     bg.textContent = (j.bg && on ? '✓ ' : '') + t().upBg;
+    bg.hidden = Boolean(j.owner); // the service worker has no subscriber key
     bg.disabled = j.status === 'processing' || (j.bg && on);
     card.querySelector('.job-x').setAttribute('aria-label', t().upCancel);
   }
@@ -124,7 +129,9 @@ async function upload() {
   // wait for the copy started at pick time (or try it again if it failed)
   if (!(await hold(f)) || current !== f) return;
   const sig = editor.signature(f);
-  const old = [...jobs.values()].find((j) => sameFile(j, f) && (j.sig || '') === sig && (j.quality || 'original') === quality);
+  // 1080p is part of the paid plans
+  const wanted = window.titanPlan === 'starter' && quality === '1080p' ? '720p' : quality;
+  const old = [...jobs.values()].find((j) => sameFile(j, f) && (j.sig || '') === sig && (j.quality || 'original') === wanted);
   if (old) { await QU.saveFile(old.id, f); focusId = old.id; return isRunning(old) ? null : resumeJob(old.id); }
   if (upload.creating) return;
   upload.creating = true;
@@ -132,7 +139,7 @@ async function upload() {
   try {
     if (sig) say(() => t().ed_preparing);
     const edits = await editor.edits(f);
-    j = await QU.create(f, labels(), quality, edits);
+    j = await QU.create(f, labels(), wanted, edits, QU.owner);
     if (sig) j = await QU.set(j.id, (x) => { x.sig = sig; }) || j;
   } catch (e) { say(() => t().errorPrefix + e.message); return; } finally { upload.creating = false; }
   navigator.storage?.persist?.();
@@ -207,7 +214,10 @@ async function backgroundFetch(reg, j) {
 
 async function cancelJob(id) {
   if (!confirm(t().upConfirmCancel)) return;
+  const owner = jobs.get(id)?.owner;
   await pauseJob(id);
+  // gives a subscriber back the room the half-sent file holds
+  if (owner) fetch('/api/upload/cancel', { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + QU.token }, body: JSON.stringify({ uploadId: id }) }).catch(() => {});
   jobs.delete(id); dropBackup(id);
   await QU.remove(id);
   renderJobs();
@@ -250,7 +260,7 @@ async function watch() {
 async function retryWaiting() {
   if (!navigator.onLine) return;
   for (const j of await QU.all()) {
-    if (j.owner || j.status !== 'waiting' || !cutHere.has(j.id)) continue;
+    if (!ours(j) || j.status !== 'waiting' || !cutHere.has(j.id)) continue;
     await QU.set(j.id, (x) => { x.status = 'uploading'; });
     live.add(j.id); QU.run(j.id);
   }
@@ -267,13 +277,13 @@ document.addEventListener('visibilitychange', () => {
 
 // on open: offer to resume whatever was left unfinished
 async function restore() {
-  const saved = (await QU.all()).filter((j) => !j.owner);
+  const saved = (await QU.all()).filter((j) => ours(j) && !jobs.has(j.id));
   for (const key of Object.keys(localStorage).filter((k) => k.startsWith(BACKUP))) {
     const b = JSON.parse(store.get(key) || 'null');
-    if (!b || saved.some((j) => j.id === b.uploadId)) continue;
+    if (!b || !ours(b) || jobs.has(b.uploadId) || saved.some((j) => j.id === b.uploadId)) continue;
     // an older copy without the settings could publish what the user had cut out: start that one again
     if (!b.quality) { dropBackup(b.uploadId); continue; }
-    saved.push({ id: b.uploadId, name: b.fileName, size: b.size, total: b.total, chunk: b.chunk, modified: b.modified, type: b.type, quality: b.quality, edits: b.edits, sig: b.sig, done: Array.from({ length: b.chunkIndex }, (_, i) => i), status: 'interrupted', bg: false, speed: 0, created: 0, labels: labels(), restored: true });
+    saved.push({ id: b.uploadId, name: b.fileName, size: b.size, total: b.total, chunk: b.chunk, modified: b.modified, type: b.type, quality: b.quality, edits: b.edits, sig: b.sig, ...(b.owner ? { owner: b.owner } : {}), done: Array.from({ length: b.chunkIndex }, (_, i) => i), status: 'interrupted', bg: false, speed: 0, created: 0, labels: labels(), restored: true });
   }
   const reg = await swReady();
   for (let j of saved) {
