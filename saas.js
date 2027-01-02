@@ -10,10 +10,10 @@ export const UNLIMITED = 1024 ** 5;
 // price is in euros per 30 days; usdc is what a crypto payer sends for it
 export const PLANS = {
   starter: { name: 'Free', price: 0, usdc: 0, quota: 1024 * MB, maxFile: 500 * MB, paidFeatures: false, priority: 0 },
-  basic: { name: 'Basic', price: 5, usdc: 6, quota: 11264 * MB, maxFile: 2048 * MB, paidFeatures: true, priority: 0 },
-  pro: { name: 'Creator Pro', price: 10, usdc: 12, quota: 25600 * MB, maxFile: 5120 * MB, paidFeatures: true, priority: 0 },
-  business: { name: 'API Business', price: 20, usdc: 23, quota: 51200 * MB, maxFile: 10240 * MB, paidFeatures: true, priority: 1 },
-  max: { name: 'Max', price: 30, usdc: 35, quota: 76800 * MB, maxFile: 15360 * MB, paidFeatures: true, priority: 1 },
+  basic: { name: 'Basic', price: 5, usdc: 6, quota: 11264 * MB, maxFile: 3000 * MB, paidFeatures: true, priority: 0 },
+  pro: { name: 'Creator Pro', price: 10, usdc: 12, quota: 25600 * MB, maxFile: 3000 * MB, paidFeatures: true, priority: 0 },
+  business: { name: 'API Business', price: 20, usdc: 23, quota: 51200 * MB, maxFile: 3000 * MB, paidFeatures: true, priority: 1 },
+  max: { name: 'Max', price: 30, usdc: 35, quota: 76800 * MB, maxFile: 3000 * MB, paidFeatures: true, priority: 1 },
 };
 export const PAID = Object.keys(PLANS).filter((id) => PLANS[id].price);
 // the subscriber is warned from this share of the space on
