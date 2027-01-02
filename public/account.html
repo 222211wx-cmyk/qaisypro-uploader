@@ -108,13 +108,15 @@ const button = (parent, text, onclick, ghost) => { const b = node(parent, 'butto
 async function refresh() {
   me = await api('/api/saas/me', { headers: bearer() });
   const percent = Math.min(100, me.used_bytes / me.quota_bytes * 100);
-  $('plan').textContent = `${me.planName} — ${me.price} € / شهرياً`;
+  $('plan').textContent = me.unlimited ? 'المدير — صلاحيات غير محدودة' : `${me.planName} — ${me.price} € / شهرياً`;
   $('who').textContent = me.email;
   $('bar').firstElementChild.style.width = percent + '%';
   $('bar').setAttribute('aria-valuenow', Math.round(percent));
-  $('used').textContent = `${size(me.used_bytes)} / ${size(me.quota_bytes)}`;
-  $('left').textContent = size(me.remaining_bytes);
-  $('maxFile').textContent = size(me.max_file_bytes);
+  const limit = (n) => (me.unlimited ? '∞' : size(n));
+  $('used').textContent = `${size(me.used_bytes)} / ${limit(me.quota_bytes)}`;
+  $('left').textContent = limit(me.remaining_bytes);
+  $('maxFile').textContent = limit(me.max_file_bytes);
+  document.querySelector('a[href="/pricing"].btn').hidden = me.unlimited;
   $('state').textContent = 'حالة الاشتراك: ' + ({ active: 'نشط', expired: 'منتهي', inactive: 'موقوف' })[me.status]
     + (me.expires_at ? ` (${me.status === 'expired' ? 'انتهى' : 'ينتهي'} في ${me.expires_at.slice(0, 10)})` : '');
   $('linked').hidden = !me.gdna_linked;
@@ -122,7 +124,7 @@ async function refresh() {
   await warn(Boolean(me.warning));
   const paid = me.plan !== 'starter';
   $('quality').querySelector('[value="1080p"]').disabled = !paid;
-  $('dropHint').textContent = `حتى ${size(me.max_file_bytes)} للملف${paid ? '' : ' · ZIP و1080p للباقات المدفوعة · المعالجة حتى 720p'}`;
+  $('dropHint').textContent = me.unlimited ? '' : `حتى ${size(me.max_file_bytes)} للملف${paid ? '' : ' · ZIP و1080p للباقات المدفوعة · المعالجة حتى 720p'}`;
 }
 
 // shown when the space is nearly full, or when a file did not fit
@@ -288,7 +290,15 @@ async function load(value) {
 $('login').onsubmit = async (e) => {
   e.preventDefault();
   $('loginMsg').textContent = '';
-  try { await load($('keyInput').value.trim()); $('keyInput').value = ''; }
+  const typed = $('keyInput').value.trim();
+  try {
+    // a subscriber key opens directly; anything it does not know may be one of the owner's keys
+    await load(typed).catch(async (err) => {
+      if (err.status !== 401) throw err;
+      await load((await post('/api/saas/owner-login', { key: typed })).session);
+    });
+    $('keyInput').value = '';
+  }
   catch (err) { $('loginMsg').textContent = err.status === 401 ? 'المفتاح غير معروف.' : err.message; }
 };
 $('logout').onclick = async () => {

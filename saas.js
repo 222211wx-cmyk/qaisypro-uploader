@@ -160,7 +160,7 @@ export const describe = (sub) => ({
   email: sub.email, plan: sub.plan, planName: PLANS[sub.plan].name, price: PLANS[sub.plan].price,
   quota_bytes: sub.quota_bytes, used_bytes: sub.used_bytes, remaining_bytes: Math.max(0, sub.quota_bytes - sub.used_bytes),
   max_file_bytes: sub.max_file_bytes, expires_at: sub.expires_at,
-  ...usageOf(sub), gdna_linked: sub.gdna_id != null,
+  ...usageOf(sub), gdna_linked: sub.gdna_id != null, unlimited: sub.quota_bytes >= UNLIMITED,
   status: !sub.is_active ? 'inactive' : sub.expired ? 'expired' : 'active',
 });
 
@@ -168,6 +168,28 @@ export async function insert(email, key, q = query) {
   const { quota, maxFile } = PLANS.starter;
   return subscriber((await q(`INSERT INTO ${TABLE} (email, api_key, quota_bytes, max_file_bytes)
     VALUES ($1, $2, $3, $4) RETURNING ${COLUMNS}`, [email, hashKey(key), quota, maxFile]))[0]);
+}
+
+// Far past anything the disk or R2 would take, so the owner's account never runs out.
+export const UNLIMITED = 1024 ** 5;
+
+/**
+ * The owner's own account, for a login that already proved an owner key. E-mails are not verified,
+ * so the first time an existing account is raised it also gets TITAN_API_KEY as its key and loses
+ * its old sessions and GDNA link: whoever registered the address gets nothing.
+ */
+export async function ownerAccount() {
+  const email = cleanEmail(process.env.TITAN_OWNER_EMAIL || '222211wx@gmail.com');
+  const key = hashKey(process.env.TITAN_API_KEY || newKey());
+  return transaction(async (q) => {
+    await q(`INSERT INTO ${TABLE} (email, api_key, quota_bytes, max_file_bytes)
+      VALUES ($1, $2, 0, 0) ON CONFLICT (email) DO NOTHING`, [email, key]);
+    const [claimed] = await q(`UPDATE ${TABLE} SET quota_bytes = $2, max_file_bytes = $2, api_key = $3, gdna_id = NULL
+      WHERE email = $1 AND quota_bytes < $2 RETURNING id`, [email, UNLIMITED, key]);
+    if (claimed) await q('DELETE FROM titan.titan_sessions WHERE subscriber_id = $1', [claimed.id]);
+    const [row] = await q(`UPDATE ${TABLE} SET plan = 'max', is_active = true, expires_at = NULL WHERE email = $1 RETURNING id`, [email]);
+    return row.id;
+  });
 }
 
 export async function registerFree(value) {

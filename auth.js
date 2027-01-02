@@ -143,6 +143,19 @@ export function rateLimit(req, res, next) {
 const LOGIN_TRIES = 5, LOGIN_WINDOW = 15 * 60e3;
 const attempts = new Map(); // ip -> { count, until }
 setInterval(() => { for (const [ip, t] of attempts) if (t.until < Date.now()) attempts.delete(ip); }, 60e3).unref();
+const tooMany = (req, res) => {
+  const ip = clientIp(req);
+  const now = Date.now();
+  let tries = attempts.get(ip);
+  if (!tries || tries.until < now) attempts.set(ip, (tries = { count: 0, until: now + LOGIN_WINDOW }));
+  if (tries.count >= LOGIN_TRIES) {
+    res.setHeader('Retry-After', Math.ceil((tries.until - now) / 1000));
+    deny(res, 429, 'Too many attempts, try again later');
+    return true;
+  }
+  tries.count++;
+  return false;
+};
 function signIn(res, key) {
   const expires = String(Date.now() + SESSION_MS);
   res.setHeader('Set-Cookie', `${COOKIE}=${expires}.${hmac(key, expires)}; Max-Age=${SESSION_MS / 1000}; Path=/api; HttpOnly; Secure; SameSite=Strict`);
@@ -157,18 +170,26 @@ export function adminRoutes(app) {
     res.setHeader('Cache-Control', 'no-store');
     const key = sessionKey();
     if (!key) return deny(res, 503, 'Admin login is not configured');
-    const ip = clientIp(req);
-    const now = Date.now();
-    let tries = attempts.get(ip);
-    if (!tries || tries.until < now) attempts.set(ip, (tries = { count: 0, until: now + LOGIN_WINDOW }));
-    if (tries.count >= LOGIN_TRIES) {
-      res.setHeader('Retry-After', Math.ceil((tries.until - now) / 1000));
-      return deny(res, 429, 'Too many attempts, try again later');
-    }
-    tries.count++;
+    if (tooMany(req, res)) return;
     if (!same(req.body?.password ?? '', env('TITAN_ADMIN_PASSWORD'))) return deny(res, 401, 'Wrong password');
-    attempts.delete(ip);
+    attempts.delete(clientIp(req));
     signIn(res, key);
     res.json({ success: true });
   });
 }
+
+// The owner's keys, from the service variables. TITAN_API_KEYS is a list.
+const ownerKeys = () => [env('TITAN_ADMIN_PASSWORD'), env('TITAN_API_KEY'), ...env('TITAN_API_KEYS').split(/[\s,;"'[\]]+/)]
+  .map((k) => k.trim()).filter(Boolean);
+
+/** The subscriber page's login with an owner key: also signs in as admin. Answers the request itself when it is not one. */
+export function ownerLogin(req, res) {
+  if (tooMany(req, res)) return false;
+  const given = String(req.body?.key ?? '').trim();
+  if (!ownerKeys().some((k) => same(given, k))) { deny(res, 401, 'Unknown API key'); return false; }
+  attempts.delete(clientIp(req));
+  if (sessionKey()) signIn(res, sessionKey());
+  return true;
+}
+
+export const adminSignOut = (res) => res.setHeader('Set-Cookie', `${COOKIE}=; Max-Age=0; Path=/api; HttpOnly; Secure; SameSite=Strict`);
