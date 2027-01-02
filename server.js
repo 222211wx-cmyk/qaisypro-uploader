@@ -801,6 +801,10 @@ for (const page of ['pricing', 'account', 'admin-subscribers']) {
   app.get(`/${page}`, (_req, res) => res.sendFile(`${page}.html`, { root: 'public' }));
 }
 
+// addresses people try for "the dashboard"
+app.get('/dashboard', (_req, res) => res.redirect('/account'));
+app.get('/admin', (_req, res) => res.redirect('/admin-subscribers'));
+
 // A browser ignores "download" on a link to another origin, so published files are passed
 // through here. Only objects under our own public folder can be asked for.
 app.get('/api/file-download', async (req, res) => {

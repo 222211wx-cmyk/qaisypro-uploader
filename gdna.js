@@ -3,7 +3,8 @@
 // this server redeems over HTTPS, so there is no shared secret. Accounts are
 // matched by GDNA user id, never by e-mail alone: neither side verifies e-mail.
 import crypto from 'crypto';
-import { SaasError, KEY_PREFIX, NOW, query, insert, cleanEmail, hashKey, newKey } from './saas.js';
+import { SaasError, KEY_PREFIX, NOW, query, insert, cleanEmail, hashKey, newKey, ownerAccount } from './saas.js';
+import { ownerLogin, adminSignOut } from './auth.js';
 import { subscriberOf } from './files.js';
 
 const origin = (name, fallback) => (process.env[name] || fallback).replace(/\/$/, '');
@@ -17,7 +18,7 @@ const bearer = (req) => /^Bearer (.+)$/.exec(req.get('authorization') || '')?.[1
 const isSession = async (req) => (await query(`SELECT 1 FROM titan.titan_sessions WHERE token_hash = $1 AND expires_at > ${NOW}`, [hashKey(bearer(req) || '')])).length > 0;
 
 async function redeem(code) {
-  const res = await fetch(`${GDNA()}/sso/redeem`, {
+  const res = await fetch(`${GDNA()}/api/sso/redeem`, {
     method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code }), signal: AbortSignal.timeout(10_000),
   });
   const who = res.ok ? await res.json() : null;
@@ -65,7 +66,7 @@ export function gdnaRoutes(app, { api, takeSignup }) {
     await query(`DELETE FROM titan.titan_sso_states WHERE expires_at <= ${NOW}`);
     await query(`INSERT INTO titan.titan_sso_states VALUES ($1, $2, ${NOW} + make_interval(mins => 10))`, [hashKey(state), linkTo]);
     res.setHeader('Set-Cookie', cookie(state, 600));
-    res.json({ success: true, url: `${GDNA()}/sso/authorize?state=${state}&return=${encodeURIComponent(SITE())}` });
+    res.json({ success: true, url: `${GDNA()}/api/sso/authorize?state=${state}&return=${encodeURIComponent(SITE())}` });
   }));
 
   app.get('/sso/callback', async (req, res) => {
@@ -86,7 +87,14 @@ export function gdnaRoutes(app, { api, takeSignup }) {
     res.redirect(303, `/account#${new URLSearchParams(result)}`);
   });
 
+  // an owner key becomes an ordinary session, so the page never stores the password or the server key
+  app.post('/api/saas/owner-login', api(async (req, res) => {
+    if (!ownerLogin(req, res)) return;
+    res.json({ success: true, session: await startSession(await ownerAccount()) });
+  }));
+
   app.post('/api/saas/gdna/logout', api(async (req, res) => {
+    adminSignOut(res);
     await query('DELETE FROM titan.titan_sessions WHERE token_hash = $1', [hashKey(bearer(req) || '')]);
     res.json({ success: true });
   }));
