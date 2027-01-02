@@ -10,6 +10,16 @@
 <main>
 <nav><a class="brand" href="/">QaisyPro • TITAN</a><span><a href="/pricing">الأسعار</a> &nbsp; <a href="/account">حسابي</a></span></nav>
 <h1>لوحة المشترك</h1>
+<section class="card hot" id="keyBox" hidden>
+  <h2>مفتاحك — انسخه واحفظه</h2>
+  <code id="boxKey" dir="ltr" style="display:block;overflow-wrap:anywhere;user-select:all"></code>
+  <div class="row" style="margin-top:10px">
+    <button type="button" id="boxCopy">نسخ / Copier</button>
+    <button type="button" class="ghost" id="boxPaste">لصق تلقائي</button>
+    <button type="button" class="ghost" id="boxHide">إخفاء</button>
+  </div>
+  <p class="muted" id="boxMsg" role="status"></p>
+</section>
 <form id="login" class="card">
   <label for="keyInput">مفتاحك</label>
   <input id="keyInput" type="password" required autocomplete="off" placeholder="titan_live_..." dir="ltr">
@@ -256,6 +266,29 @@ setInterval(() => { if (navigator.onLine) for (const j of jobs.values()) if (j.s
 window.addEventListener('pagehide', () => { QU.closing = true; });
 window.addEventListener('pageshow', () => { QU.closing = false; });
 
+// The last new key this tab received, above the login field. The server keeps only its hash, so
+// it cannot be fetched again; it stays in this tab alone and is gone when the tab closes.
+function drawKeyBox() {
+  const value = sessionStorage.getItem('titan_new_key');
+  $('keyBox').hidden = !value;
+  $('boxKey').textContent = value || '';
+  $('boxPaste').hidden = $('login').hidden;
+}
+function rememberKey(value) {
+  // a GDNA or owner sign-in token is not a key
+  if (value?.startsWith('titan_live_') && !value.startsWith('titan_live_s_')) sessionStorage.setItem('titan_new_key', value);
+  drawKeyBox();
+}
+$('boxCopy').onclick = () => {
+  $('boxMsg').textContent = '';
+  copy($('boxCopy'), $('boxKey').textContent).then(() => { $('boxMsg').textContent = 'تم النسخ'; }, () => {
+    getSelection().selectAllChildren($('boxKey'));
+    $('boxMsg').textContent = 'تعذر النسخ، اضغط مطولاً على المفتاح وانسخه.';
+  });
+};
+$('boxPaste').onclick = () => { $('keyInput').value = $('boxKey').textContent; $('keyInput').focus(); };
+$('boxHide').onclick = () => { sessionStorage.removeItem('titan_new_key'); drawKeyBox(); };
+
 // a GDNA sign-in holds a temporary token, not the API key
 function showKey(value) {
   const temporary = value.startsWith('titan_live_s_');
@@ -268,6 +301,7 @@ $('makeKey').onclick = async () => {
   try {
     const { api_key } = await api('/api/saas/key', { method: 'POST', headers: bearer() });
     showKey(api_key); $('masked').textContent = api_key;
+    rememberKey(api_key); $('keyBox').scrollIntoView({ behavior: 'smooth' });
   } catch (err) { $('fileMsg').textContent = err.message; }
 };
 const toGdna = async (headers, out) => {
@@ -285,6 +319,7 @@ async function load(value) {
   QU.token = key; QU.owner = me.email;
   showKey(key);
   $('login').hidden = true; $('panel').hidden = false;
+  drawKeyBox();
   await Promise.all([loadFiles(), restore()]).catch((e) => { $('fileMsg').textContent = e.message; });
 }
 $('login').onsubmit = async (e) => {
@@ -319,6 +354,7 @@ const notes = {
 const note = notes[back.get('gdna')] || '';
 $('loginMsg').textContent = note;
 // pricing.html and the GDNA sign-in hand a new key over in sessionStorage, so that one comes first
+rememberKey(sessionStorage.getItem('titan_key')); // from /pricing or the home page; load() removes it
 const saved = sessionStorage.getItem('titan_key') || localStorage.getItem('titan_key');
 if (saved) load(saved).then(() => { $('fileMsg').textContent = note; }).catch((err) => {
   if (err.status === 401) localStorage.removeItem('titan_key');
