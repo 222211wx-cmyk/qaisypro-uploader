@@ -42,9 +42,9 @@ const Bucket = process.env.R2_BUCKET;
 const MB = 1024 * 1024;
 const CHUNK = 10 * MB; // R2 multipart size
 
-// Limits. The browser sends 2 MB chunks, at most 1000 of them.
+// Limits. The browser sends 2 MB chunks, at most 7680 of them: 15360 MB, the largest plan's file.
 const UPLOAD_CHUNK = 2 * MB;
-const MAX_CHUNKS = 1000;
+const MAX_CHUNKS = 7680;
 const MAX_UPLOAD_BYTES = Math.min(Number(process.env.MAX_UPLOAD_BYTES) || Infinity, MAX_CHUNKS * UPLOAD_CHUNK);
 const MAX_EXTRACT_BYTES = Number(process.env.MAX_EXTRACT_BYTES) || 2048 * MB;
 const MAX_ZIP_FILES = 50;

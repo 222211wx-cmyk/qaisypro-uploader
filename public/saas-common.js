@@ -1,5 +1,7 @@
 const $ = (id) => document.getElementById(id);
-const size = (n) => (n >= 1024 ** 3 ? `${+(n / 1024 ** 3).toFixed(2)} GB` : `${+(n / 1024 ** 2).toFixed(1)} MB`);
+// Always megabytes (1 GB = 1,024 MB), so every upload visibly moves the numbers. Space that is left
+// rounds down and space that is used rounds up, so the two still add up to the total.
+const size = (n, round = Math.ceil) => `${(round(n / 1024 ** 2 * 10) / 10).toLocaleString('en-US')} MB`;
 async function api(url, options = {}) {
   const res = await fetch(url, { cache: 'no-store', ...options }).catch(() => null);
   const data = await res?.json().catch(() => null);
