@@ -7,7 +7,7 @@ import pg from 'pg';
 const MB = 1024 * 1024, GB = 1024 * MB;
 // price is in euros per 30 days; usdc is what a crypto payer sends for it
 export const PLANS = {
-  starter: { name: 'Free', price: 0, usdc: 0, quota: 5 * GB, maxFile: 500 * MB, paidFeatures: false, priority: 0 },
+  starter: { name: 'Free', price: 0, usdc: 0, quota: GB, maxFile: 500 * MB, paidFeatures: false, priority: 0 },
   basic: { name: 'Basic', price: 5, usdc: 6, quota: 50 * GB, maxFile: 2000 * MB, paidFeatures: true, priority: 0 },
   pro: { name: 'Creator Pro', price: 10, usdc: 12, quota: 150 * GB, maxFile: 2000 * MB, paidFeatures: true, priority: 0 },
   business: { name: 'API Business', price: 20, usdc: 23, quota: 500 * GB, maxFile: 2000 * MB, paidFeatures: true, priority: 1 },
@@ -70,7 +70,7 @@ const SCHEMA = `
   ALTER TABLE ${TABLE} DROP CONSTRAINT IF EXISTS titan_subscribers_plan_check;
   ALTER TABLE titan.titan_payments DROP CONSTRAINT IF EXISTS titan_payments_plan_check;
   UPDATE ${TABLE} SET quota_bytes = ${PLANS.starter.quota}, max_file_bytes = ${PLANS.starter.maxFile}
-    WHERE plan = 'starter' AND quota_bytes < ${PLANS.starter.quota};
+    WHERE plan = 'starter' AND quota_bytes <> ${PLANS.starter.quota};
   ALTER TABLE ${TABLE} ADD COLUMN IF NOT EXISTS gdna_id INTEGER UNIQUE;
   CREATE TABLE IF NOT EXISTS titan.titan_sessions (
     token_hash TEXT PRIMARY KEY,

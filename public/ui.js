@@ -3,21 +3,21 @@
 (() => {
   const KEYS = 'getKey pricing account badge ready saveProject projectName saved deleteCloud confirmCloud deleted newUpload'.split(' ');
   const TEXTS = {
-    en: 'Free 5GB · Get Key|Pricing|My Account|✨ Free 5GB|Your video is live ✅|Save Project|Project name|Project saved ✓|Delete from cloud|Delete this file from the cloud for good? Its link will stop working.|Deleted from the cloud ✓|New Upload',
-    ar: 'مجاني 5GB · مفتاحك|الأسعار|حسابي|✨ باقة مجانية 5GB|ملفك منشور وجاهز ✅|حفظ المشروع|اسم المشروع|تم حفظ المشروع ✓|حذف من السحابة|حذف هذا الملف من السحابة نهائيا؟ سيتوقف رابطه.|تم الحذف من السحابة ✓|رفع ملف جديد',
-    darija: '5GB فابور · الساروت|الأثمنة|الحساب ديالي|✨ 5GB فابور|الفيديو ديالك منشور ✅|سجل المشروع|سمية المشروع|تسجل المشروع ✓|مسح من السحابة|تمسح هاد الملف من السحابة نهائيا؟ الرابط غادي يتقطع.|تمسح من السحابة ✓|ملف جديد',
-    fr: '5 Go gratuits · Clé|Tarifs|Mon compte|✨ 5 Go gratuits|Votre fichier est en ligne ✅|Enregistrer le projet|Nom du projet|Projet enregistré ✓|Supprimer du cloud|Supprimer définitivement ce fichier du cloud ? Son lien ne marchera plus.|Supprimé du cloud ✓|Nouvel envoi',
-    es: '5GB gratis · Clave|Precios|Mi cuenta|✨ 5GB gratis|Tu archivo está publicado ✅|Guardar proyecto|Nombre del proyecto|Proyecto guardado ✓|Borrar de la nube|¿Borrar este archivo de la nube para siempre? Su enlace dejará de funcionar.|Borrado de la nube ✓|Subir otro',
-    pt: '5GB grátis · Chave|Preços|A minha conta|✨ 5GB grátis|O seu ficheiro está publicado ✅|Guardar projeto|Nome do projeto|Projeto guardado ✓|Apagar da nuvem|Apagar este ficheiro da nuvem para sempre? O link deixa de funcionar.|Apagado da nuvem ✓|Novo envio',
-    de: '5GB gratis · Schlüssel|Preise|Mein Konto|✨ 5GB gratis|Deine Datei ist online ✅|Projekt speichern|Projektname|Projekt gespeichert ✓|Aus der Cloud löschen|Diese Datei endgültig aus der Cloud löschen? Der Link funktioniert dann nicht mehr.|Aus der Cloud gelöscht ✓|Neuer Upload',
-    it: '5GB gratis · Chiave|Prezzi|Il mio account|✨ 5GB gratis|Il tuo file è online ✅|Salva progetto|Nome del progetto|Progetto salvato ✓|Elimina dal cloud|Eliminare per sempre questo file dal cloud? Il link non funzionerà più.|Eliminato dal cloud ✓|Nuovo caricamento',
-    tr: '5GB ücretsiz · Anahtar|Fiyatlar|Hesabım|✨ 5GB ücretsiz|Dosyan yayında ✅|Projeyi kaydet|Proje adı|Proje kaydedildi ✓|Buluttan sil|Bu dosya buluttan kalıcı olarak silinsin mi? Bağlantısı çalışmayacak.|Buluttan silindi ✓|Yeni yükleme',
-    hi: '5GB मुफ़्त · कुंजी|मूल्य|मेरा खाता|✨ 5GB मुफ़्त|आपकी फ़ाइल लाइव है ✅|प्रोजेक्ट सहेजें|प्रोजेक्ट का नाम|प्रोजेक्ट सहेजा गया ✓|क्लाउड से हटाएँ|यह फ़ाइल क्लाउड से हमेशा के लिए हटाएँ? इसका लिंक बंद हो जाएगा।|क्लाउड से हटाया गया ✓|नया अपलोड',
-    zh: '免费5GB · 获取密钥|价格|我的账户|✨ 免费5GB|文件已发布 ✅|保存项目|项目名称|项目已保存 ✓|从云端删除|从云端永久删除此文件？链接将失效。|已从云端删除 ✓|上传新文件',
-    ja: '無料5GB · キー取得|料金|マイアカウント|✨ 無料5GB|公開しました ✅|プロジェクトを保存|プロジェクト名|保存しました ✓|クラウドから削除|このファイルをクラウドから完全に削除しますか？リンクは使えなくなります。|クラウドから削除しました ✓|新しくアップロード',
-    ko: '무료 5GB · 키 받기|요금|내 계정|✨ 무료 5GB|파일이 게시되었습니다 ✅|프로젝트 저장|프로젝트 이름|저장되었습니다 ✓|클라우드에서 삭제|이 파일을 클라우드에서 영구 삭제할까요? 링크가 작동하지 않게 됩니다.|클라우드에서 삭제됨 ✓|새 업로드',
-    ru: '5 ГБ бесплатно · Ключ|Цены|Мой аккаунт|✨ 5 ГБ бесплатно|Файл опубликован ✅|Сохранить проект|Название проекта|Проект сохранён ✓|Удалить из облака|Удалить этот файл из облака навсегда? Ссылка перестанет работать.|Удалено из облака ✓|Новая загрузка',
-    id: 'Gratis 5GB · Kunci|Harga|Akun Saya|✨ Gratis 5GB|File sudah terbit ✅|Simpan Proyek|Nama proyek|Proyek disimpan ✓|Hapus dari cloud|Hapus file ini dari cloud secara permanen? Tautannya tidak akan berfungsi.|Dihapus dari cloud ✓|Unggah Baru',
+    en: 'Free 1GB · Get Key|Pricing|My Account|✨ Free 1GB|Your video is live ✅|Save Project|Project name|Project saved ✓|Delete from cloud|Delete this file from the cloud for good? Its link will stop working.|Deleted from the cloud ✓|New Upload',
+    ar: 'مجاني 1GB · مفتاحك|الأسعار|حسابي|✨ باقة مجانية 1GB|ملفك منشور وجاهز ✅|حفظ المشروع|اسم المشروع|تم حفظ المشروع ✓|حذف من السحابة|حذف هذا الملف من السحابة نهائيا؟ سيتوقف رابطه.|تم الحذف من السحابة ✓|رفع ملف جديد',
+    darija: '1GB فابور · الساروت|الأثمنة|الحساب ديالي|✨ 1GB فابور|الفيديو ديالك منشور ✅|سجل المشروع|سمية المشروع|تسجل المشروع ✓|مسح من السحابة|تمسح هاد الملف من السحابة نهائيا؟ الرابط غادي يتقطع.|تمسح من السحابة ✓|ملف جديد',
+    fr: '1 Go gratuit · Clé|Tarifs|Mon compte|✨ 1 Go gratuit|Votre fichier est en ligne ✅|Enregistrer le projet|Nom du projet|Projet enregistré ✓|Supprimer du cloud|Supprimer définitivement ce fichier du cloud ? Son lien ne marchera plus.|Supprimé du cloud ✓|Nouvel envoi',
+    es: '1GB gratis · Clave|Precios|Mi cuenta|✨ 1GB gratis|Tu archivo está publicado ✅|Guardar proyecto|Nombre del proyecto|Proyecto guardado ✓|Borrar de la nube|¿Borrar este archivo de la nube para siempre? Su enlace dejará de funcionar.|Borrado de la nube ✓|Subir otro',
+    pt: '1GB grátis · Chave|Preços|A minha conta|✨ 1GB grátis|O seu ficheiro está publicado ✅|Guardar projeto|Nome do projeto|Projeto guardado ✓|Apagar da nuvem|Apagar este ficheiro da nuvem para sempre? O link deixa de funcionar.|Apagado da nuvem ✓|Novo envio',
+    de: '1GB gratis · Schlüssel|Preise|Mein Konto|✨ 1GB gratis|Deine Datei ist online ✅|Projekt speichern|Projektname|Projekt gespeichert ✓|Aus der Cloud löschen|Diese Datei endgültig aus der Cloud löschen? Der Link funktioniert dann nicht mehr.|Aus der Cloud gelöscht ✓|Neuer Upload',
+    it: '1GB gratis · Chiave|Prezzi|Il mio account|✨ 1GB gratis|Il tuo file è online ✅|Salva progetto|Nome del progetto|Progetto salvato ✓|Elimina dal cloud|Eliminare per sempre questo file dal cloud? Il link non funzionerà più.|Eliminato dal cloud ✓|Nuovo caricamento',
+    tr: '1GB ücretsiz · Anahtar|Fiyatlar|Hesabım|✨ 1GB ücretsiz|Dosyan yayında ✅|Projeyi kaydet|Proje adı|Proje kaydedildi ✓|Buluttan sil|Bu dosya buluttan kalıcı olarak silinsin mi? Bağlantısı çalışmayacak.|Buluttan silindi ✓|Yeni yükleme',
+    hi: '1GB मुफ़्त · कुंजी|मूल्य|मेरा खाता|✨ 1GB मुफ़्त|आपकी फ़ाइल लाइव है ✅|प्रोजेक्ट सहेजें|प्रोजेक्ट का नाम|प्रोजेक्ट सहेजा गया ✓|क्लाउड से हटाएँ|यह फ़ाइल क्लाउड से हमेशा के लिए हटाएँ? इसका लिंक बंद हो जाएगा।|क्लाउड से हटाया गया ✓|नया अपलोड',
+    zh: '免费1GB · 获取密钥|价格|我的账户|✨ 免费1GB|文件已发布 ✅|保存项目|项目名称|项目已保存 ✓|从云端删除|从云端永久删除此文件？链接将失效。|已从云端删除 ✓|上传新文件',
+    ja: '無料1GB · キー取得|料金|マイアカウント|✨ 無料1GB|公開しました ✅|プロジェクトを保存|プロジェクト名|保存しました ✓|クラウドから削除|このファイルをクラウドから完全に削除しますか？リンクは使えなくなります。|クラウドから削除しました ✓|新しくアップロード',
+    ko: '무료 1GB · 키 받기|요금|내 계정|✨ 무료 1GB|파일이 게시되었습니다 ✅|프로젝트 저장|프로젝트 이름|저장되었습니다 ✓|클라우드에서 삭제|이 파일을 클라우드에서 영구 삭제할까요? 링크가 작동하지 않게 됩니다.|클라우드에서 삭제됨 ✓|새 업로드',
+    ru: '1 ГБ бесплатно · Ключ|Цены|Мой аккаунт|✨ 1 ГБ бесплатно|Файл опубликован ✅|Сохранить проект|Название проекта|Проект сохранён ✓|Удалить из облака|Удалить этот файл из облака навсегда? Ссылка перестанет работать.|Удалено из облака ✓|Новая загрузка',
+    id: 'Gratis 1GB · Kunci|Harga|Akun Saya|✨ Gratis 1GB|File sudah terbit ✅|Simpan Proyek|Nama proyek|Proyek disimpan ✓|Hapus dari cloud|Hapus file ini dari cloud secara permanen? Tautannya tidak akan berfungsi.|Dihapus dari cloud ✓|Unggah Baru',
   };
   for (const [lang, row] of Object.entries(TEXTS)) row.split('|').forEach((value, i) => { if (I18N[lang]) I18N[lang]['ui_' + KEYS[i]] = value; });
 
